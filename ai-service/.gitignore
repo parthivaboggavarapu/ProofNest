@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.coverage
+htmlcov/
+tests/fixtures/manual/*
+!tests/fixtures/manual/.gitkeep
+temp/
+tmp/
+*.log
+.env
