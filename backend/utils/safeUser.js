@@ -3,6 +3,7 @@ const toSafeUser = (user) => ({
   name: user.name,
   email: user.email,
   role: user.role,
+  emailNotificationsEnabled: user.emailNotificationsEnabled !== false,
 });
 
 module.exports = toSafeUser;

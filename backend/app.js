@@ -10,6 +10,7 @@ const notFound = require("./middleware/notFound");
 const AppError = require("./utils/AppError");
 const { createSessionStore } = require("./config/sessionStore");
 const createAuthRoutes = require("./routes/authRoutes");
+const createNotificationRoutes = require("./routes/notificationRoutes");
 const {
   createCsrfOriginGuard,
   isTrustedOrigin,
@@ -96,6 +97,14 @@ const createApp = (config = loadEnv(), dependencies = {}) => {
   app.use(
     "/api/auth",
     createAuthRoutes({ UserModel: dependencies.UserModel })
+  );
+
+  app.use(
+    "/api/notifications",
+    createNotificationRoutes({
+      UserModel: dependencies.UserModel,
+      NotificationModel: dependencies.NotificationModel,
+    })
   );
 
   app.use(notFound);

@@ -116,6 +116,27 @@ const validateEnv = (source) => {
     }
   }
 
+  const notificationEmailEnabled =
+    source.NOTIFICATION_EMAIL_ENABLED === "true" ||
+    source.NOTIFICATION_EMAIL_ENABLED === "1";
+
+  if (notificationEmailEnabled) {
+    const smtpUser = source.SMTP_USER || source.EMAIL_USER;
+    const smtpPass = source.SMTP_PASSWORD || source.EMAIL_PASSWORD;
+    if (!smtpUser || smtpUser.trim() === "") {
+      errors.push({
+        field: "SMTP_USER",
+        message: "SMTP_USER is required when NOTIFICATION_EMAIL_ENABLED=true",
+      });
+    }
+    if (!smtpPass || smtpPass.trim() === "") {
+      errors.push({
+        field: "SMTP_PASSWORD",
+        message: "SMTP_PASSWORD is required when NOTIFICATION_EMAIL_ENABLED=true",
+      });
+    }
+  }
+
   if (errors.length > 0) {
     const error = new Error(
       `Invalid environment configuration: ${errors
@@ -134,6 +155,11 @@ const validateEnv = (source) => {
     FRONTEND_URL: new URL(frontendUrl).origin,
     SESSION_SECRET: sessionSecret,
     TRUST_PROXY: trustProxy,
+    NOTIFICATION_EMAIL_ENABLED: notificationEmailEnabled,
+    SMTP_HOST: source.SMTP_HOST || source.EMAIL_HOST || "smtp.gmail.com",
+    SMTP_PORT: Number(source.SMTP_PORT || source.EMAIL_PORT || 465),
+    SMTP_USER: source.SMTP_USER || source.EMAIL_USER || "",
+    SMTP_FROM: source.SMTP_FROM || source.EMAIL_FROM || "",
   });
 };
 

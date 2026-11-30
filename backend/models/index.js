@@ -8,11 +8,13 @@ const User = require("./User");
 const Product = require("./Product");
 const Document = require("./Document");
 const Repair = require("./Repair");
+const Notification = require("./Notification");
 
 module.exports = {
   User,
   Product,
   Document,
   Repair,
+  Notification,
 };
 
