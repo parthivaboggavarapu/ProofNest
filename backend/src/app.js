@@ -1,6 +1,7 @@
 const express = require('express');
 const cors = require('cors');
 const cookieParser = require('cookie-parser');
+const mongoose = require('mongoose');
 const { errorHandler } = require('./middleware/errorMiddleware');
 
 const authRoutes = require('./routes/authRoutes');
@@ -13,19 +14,35 @@ const aiRoutes = require('./routes/aiRoutes');
 
 const app = express();
 
-const allowedOrigins = [
-  process.env.FRONTEND_URL || 'http://localhost:5173',
+// Trust reverse proxy (Render, AWS ALB, Cloudflare) for secure cookies & accurate client IP
+app.set('trust proxy', 1);
+
+// Configure dynamic and resilient CORS origins
+const configuredOrigins = (process.env.FRONTEND_URL || 'http://localhost:5173')
+  .split(',')
+  .map((o) => o.trim().replace(/\/+$/, ''))
+  .filter(Boolean);
+
+const defaultDevOrigins = [
+  'http://localhost:5173',
   'http://localhost:3000',
   'http://127.0.0.1:5173'
 ];
 
+const allowedOrigins = Array.from(new Set([...configuredOrigins, ...defaultDevOrigins]));
+
 app.use(
   cors({
     origin: function (origin, callback) {
-      if (!origin || allowedOrigins.indexOf(origin) !== -1) {
+      if (!origin) return callback(null, true);
+      const normalizedOrigin = origin.replace(/\/+$/, '');
+      if (
+        allowedOrigins.includes(normalizedOrigin) ||
+        process.env.NODE_ENV !== 'production'
+      ) {
         callback(null, true);
       } else {
-        callback(null, true); // Allow dev access gracefully
+        callback(new Error(`CORS policy rejection: Origin ${origin} not allowed.`));
       }
     },
     credentials: true,
@@ -38,14 +55,30 @@ app.use(cookieParser());
 app.use(express.json({ limit: '15mb' }));
 app.use(express.urlencoded({ extended: true, limit: '15mb' }));
 
-// Health check
-app.get('/api/health', (req, res) => {
-  res.status(200).json({
+// Health check endpoint (accessible at /health and /api/health for Render)
+const healthHandler = (req, res) => {
+  const isDbConnected = mongoose.connection && mongoose.connection.readyState === 1;
+  const isDegraded = !isDbConnected;
+
+  const healthData = {
     success: true,
-    status: 'ok',
-    application: 'ProofNest'
-  });
-});
+    status: isDegraded ? 'degraded' : 'ok',
+    application: 'ProofNest',
+    environment: process.env.NODE_ENV || 'development',
+    uptime: Math.floor(process.uptime()),
+    timestamp: new Date().toISOString(),
+    database: isDbConnected ? 'connected' : 'disconnected'
+  };
+
+  if (isDegraded && req.query.strict === 'true') {
+    return res.status(503).json({ ...healthData, success: false });
+  }
+
+  res.status(200).json(healthData);
+};
+
+app.get('/health', healthHandler);
+app.get('/api/health', healthHandler);
 
 // Mount Routes
 app.use('/api/auth', authRoutes);

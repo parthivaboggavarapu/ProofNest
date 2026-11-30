@@ -86,6 +86,26 @@ const connectDB = async (overrideUri) => {
       }
 
       console.error(`[Database] MongoDB connection error to [${sanitizeMongoUri(rawUri)}]: ${error.message}`);
+
+      // Development fallback to local MongoDB if remote Atlas IP is not whitelisted
+      if (process.env.NODE_ENV !== 'production' && !overrideUri && !rawUri.includes('127.0.0.1') && !rawUri.includes('localhost')) {
+        console.warn(`[Database] Atlas unreachable (check IP whitelist: 0.0.0.0/0 required for Render). Attempting local dev fallback at mongodb://127.0.0.1:27017/proofnest...`);
+        try {
+          const localConn = await mongoose.connect('mongodb://127.0.0.1:27017/proofnest', {
+            dbName: targetDbName,
+            autoIndex: true,
+            serverSelectionTimeoutMS: 3000,
+          });
+          gridFSBucket = new mongoose.mongo.GridFSBucket(localConn.connection.db, {
+            bucketName: 'documentsBucket'
+          });
+          console.log(`[Database] Connected to local development MongoDB: host=${localConn.connection.host}, database=${localConn.connection.name}`);
+          return { connection: localConn.connection, gridFSBucket };
+        } catch (localErr) {
+          console.error(`[Database] Local development fallback also failed: ${localErr.message}`);
+        }
+      }
+
       connectionPromise = null;
       throw error;
     }

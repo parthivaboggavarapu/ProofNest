@@ -5,9 +5,18 @@ node_modules/
 
 # Environment and secrets
 .env
-.env.local
-.env.*.local
+.env.*
 !.env.example
+!.env.*.example
+
+# Python bytecode and cache
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.venv/
+venv/
+ENV/
 
 # Build output
 dist/
@@ -32,10 +41,13 @@ Thumbs.db
 .idea/
 *.swp
 
-# Test artifacts
+# Test artifacts and fixtures
 playwright-report/
 test-results/
+backend/tests/fixtures/manual/*
+!backend/tests/fixtures/manual/.gitkeep
 
 # Misc
 *.pem
 *.key
+*.traineddata
