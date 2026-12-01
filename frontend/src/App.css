@@ -1,0 +1,144 @@
+
+/* =========================================
+   PROOFNEST DASHBOARD DARK THEME
+========================================= */
+
+.proofnest-dashboard {
+  min-height: 100vh;
+  transition: background-color 0.3s ease, color 0.3s ease;
+}
+
+/* Main background */
+
+.proofnest-dashboard.dark-theme,
+.proofnest-dashboard.dark-theme .dashboard-main {
+  background-color: #0f172a;
+  color: #e2e8f0;
+}
+
+/* Sidebar */
+
+.proofnest-dashboard.dark-theme .dashboard-sidebar {
+  background-color: #111827;
+  border-color: #334155;
+}
+
+.proofnest-dashboard.dark-theme .dashboard-sidebar .border-slate-100 {
+  border-color: #334155;
+}
+
+/* Topbar */
+
+.proofnest-dashboard.dark-theme .dashboard-topbar {
+  background-color: rgba(17, 24, 39, 0.95);
+  border-color: #334155;
+}
+
+.proofnest-dashboard.dark-theme .dashboard-theme-button {
+  background-color: #1e293b;
+  border-color: #475569;
+}
+
+.proofnest-dashboard.dark-theme .dashboard-theme-button:hover {
+  background-color: #334155;
+}
+
+/* Cards */
+
+.proofnest-dashboard.dark-theme .dashboard-card {
+  background-color: #1e293b;
+  border-color: #334155;
+}
+
+.proofnest-dashboard.dark-theme .dashboard-product-row {
+  background-color: #172033;
+  border-color: #334155;
+}
+
+/* Text */
+
+.proofnest-dashboard.dark-theme .text-slate-900,
+.proofnest-dashboard.dark-theme .text-slate-800,
+.proofnest-dashboard.dark-theme .text-slate-700 {
+  color: #f1f5f9;
+}
+
+.proofnest-dashboard.dark-theme .text-slate-600,
+.proofnest-dashboard.dark-theme .text-slate-500 {
+  color: #cbd5e1;
+}
+
+.proofnest-dashboard.dark-theme .text-slate-400 {
+  color: #94a3b8;
+}
+
+.proofnest-dashboard.dark-theme .text-emerald-950 {
+  color: #d1fae5;
+}
+
+/* Sidebar menu */
+
+.proofnest-dashboard.dark-theme .dashboard-menu-item:not(.bg-emerald-900) {
+  color: #cbd5e1;
+}
+
+.proofnest-dashboard.dark-theme .dashboard-menu-item:not(.bg-emerald-900):hover {
+  background-color: #064e3b;
+  color: #a7f3d0;
+}
+
+.proofnest-dashboard.dark-theme .dashboard-home-button {
+  color: #cbd5e1;
+}
+
+.proofnest-dashboard.dark-theme .dashboard-home-button:hover {
+  background-color: #450a0a;
+  color: #fca5a5;
+}
+
+/* Quick actions */
+
+.proofnest-dashboard.dark-theme .dashboard-quick-action {
+  border-color: #475569;
+  color: #e2e8f0;
+}
+
+.proofnest-dashboard.dark-theme .dashboard-quick-action:hover {
+  background-color: #064e3b;
+  border-color: #10b981;
+}
+
+/* Green backgrounds */
+
+.proofnest-dashboard.dark-theme .bg-emerald-50 {
+  background-color: #064e3b;
+}
+
+.proofnest-dashboard.dark-theme .text-emerald-700,
+.proofnest-dashboard.dark-theme .text-emerald-800 {
+  color: #6ee7b7;
+}
+
+/* Notification button */
+
+.proofnest-dashboard.dark-theme .dashboard-topbar button:not(.dashboard-theme-button):hover {
+  background-color: #334155;
+}
+
+/* Warranty alert card */
+
+.proofnest-dashboard.dark-theme .bg-orange-50\/70 {
+  background-color: #431f0b;
+}
+
+.proofnest-dashboard.dark-theme .border-orange-100 {
+  border-color: #7c2d12;
+}
+
+/* Smooth transitions */
+
+.proofnest-dashboard .dashboard-card,
+.proofnest-dashboard .dashboard-sidebar,
+.proofnest-dashboard .dashboard-topbar {
+  transition: background-color 0.3s ease, border-color 0.3s ease;
+}
