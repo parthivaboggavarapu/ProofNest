@@ -303,30 +303,4 @@ test("Notification REST API - Endpoints & Multi-Tenant Security", async (t) => {
     await Product.deleteOne({ _id: product._id });
     await User.deleteOne({ _id: user._id });
   });
-
-  await t.test("PATCH /api/notifications/preferences toggles email preference", async () => {
-    const timestamp = Date.now();
-    const user = await User.create({
-      name: "Pref User",
-      email: `pref_${timestamp}@example.com`,
-      password: "password123",
-      emailNotificationsEnabled: true,
-    });
-
-    const cookie = createAuthenticatedSession(user._id);
-
-    // Toggle to false
-    const res = await request("PATCH", "/api/notifications/preferences", {
-      headers: { Cookie: cookie },
-      body: { emailNotificationsEnabled: false },
-    });
-    assert.strictEqual(res.status, 200);
-    assert.strictEqual(res.body.data.emailNotificationsEnabled, false);
-
-    const updated = await User.findById(user._id);
-    assert.strictEqual(updated.emailNotificationsEnabled, false);
-
-    // Cleanup
-    await User.deleteOne({ _id: user._id });
-  });
 });

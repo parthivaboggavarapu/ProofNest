@@ -18,7 +18,7 @@ def test_six_month_warranty():
 def test_twelve_month_warranty():
     base = date(2024, 3, 10)
     exp = add_months_deterministic(base, 12)
-    assert exp == date(2025, 3, 10)
+    assert exp == date(2025, 3, 10) 
 
 
 def test_twenty_four_month_warranty():

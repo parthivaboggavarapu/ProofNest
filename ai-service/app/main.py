@@ -1,5 +1,6 @@
 """Main FastAPI application entry point for ProofNest AI Service."""
 
+import hmac
 import logging
 from contextlib import asynccontextmanager
 from typing import Optional
@@ -28,7 +29,7 @@ from app.schemas.response import (
 from app.services.extraction_service import extraction_service
 from app.services.classifier_service import classifier_service
 from app.services.warranty_service import warranty_service
-from app.services.embedding_service import embedding_service
+from app.services.embedding_service import embedding_service, EmbeddingUnavailableError
 from app.services.ocr_service import ocr_service
 from app.services.openrouter_service import openrouter_service
 from app.services.chat_service import chat_service
@@ -74,9 +75,15 @@ app.add_middleware(
 
 
 def verify_api_key(x_api_key: Optional[str] = Header(None)):
-    """Verifies service-to-service secret header if configured."""
-    if settings.AI_SERVICE_API_KEY:
-        if not x_api_key or x_api_key != settings.AI_SERVICE_API_KEY:
+    """Verifies service-to-service secret header using constant-time comparison."""
+    expected_key = settings.AI_SERVICE_API_KEY
+    if settings.is_production() and not expected_key:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Service-to-service authentication is not configured."
+        )
+    if expected_key:
+        if not x_api_key or not hmac.compare_digest(x_api_key, expected_key):
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Invalid or missing service-to-service API key."
@@ -109,18 +116,18 @@ async def global_exception_handler(request: Request, exc: Exception):
 
 @app.get("/health", response_model=HealthResponse, tags=["System"])
 async def health_check():
-    """Returns the operational status, dependencies, and environment configuration."""
+    """Returns minimal operational status without disclosing secrets or filesystem paths."""
     return HealthResponse(
         status="ok",
         service="proofnest-ai-service",
         version="1.0.0",
         environment=settings.ENVIRONMENT,
         tesseract_available=ocr_service.is_available(),
-        tesseract_path=ocr_service.tesseract_path,
+        tesseract_path=None,
         embedding_provider=settings.EMBEDDING_PROVIDER,
         embedding_model=settings.EMBEDDING_MODEL,
         openrouter_configured=openrouter_service.is_configured(),
-        openrouter_model=settings.OPENROUTER_MODEL
+        openrouter_model=settings.OPENROUTER_MODEL if openrouter_service.is_configured() else ""
     )
 
 
@@ -247,8 +254,8 @@ async def generate_embeddings(
     _: bool = Depends(verify_api_key)
 ):
     """
-    Generates dense vector embeddings for input strings (e.g. for semantic search or RAG).
-    Returns verified dimensional vectors.
+    Generates dense vector embeddings using a configured genuine provider.
+    Returns 503 when embeddings are disabled or unconfigured.
     """
     try:
         res = embedding_service.embed_texts(payload.texts)
@@ -259,9 +266,14 @@ async def generate_embeddings(
             embeddings=res["embeddings"],
             count=len(res["embeddings"])
         )
+    except EmbeddingUnavailableError as e:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(e)
+        )
     except Exception as e:
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            status_code=status.HTTP_502_BAD_GATEWAY,
             detail=f"Embedding generation failed: {redact_secrets(str(e))}"
         )
 
@@ -272,16 +284,27 @@ async def semantic_search(
     _: bool = Depends(verify_api_key)
 ):
     """Ranks candidate documents against a search query using cosine similarity."""
-    results = embedding_service.search_similar_documents(
-        query=payload.query,
-        documents=payload.documents,
-        top_k=payload.top_k or 5
-    )
-    return SimilaritySearchResponse(
-        success=True,
-        query=payload.query,
-        results=results
-    )
+    try:
+        results = embedding_service.search_similar_documents(
+            query=payload.query,
+            documents=payload.documents,
+            top_k=payload.top_k or 5
+        )
+        return SimilaritySearchResponse(
+            success=True,
+            query=payload.query,
+            results=results
+        )
+    except EmbeddingUnavailableError as e:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(e)
+        )
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Semantic search failed: {redact_secrets(str(e))}"
+        )
 
 
 @app.post("/ai/chat", response_model=ChatResponse, tags=["Conversational AI"])

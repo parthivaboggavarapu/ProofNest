@@ -15,13 +15,6 @@ const REMINDER_MILESTONES = [
   "0_days",
 ];
 
-const EMAIL_STATUSES = [
-  "pending",
-  "sent",
-  "failed",
-  "skipped",
-];
-
 const notificationSchema = new mongoose.Schema(
   {
     user: {
@@ -70,29 +63,6 @@ const notificationSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
       index: true,
-    },
-    emailStatus: {
-      type: String,
-      enum: {
-        values: EMAIL_STATUSES,
-        message: "Email status must be one of: " + EMAIL_STATUSES.join(", "),
-      },
-      default: "pending",
-      index: true,
-    },
-    emailAttempts: {
-      type: Number,
-      default: 0,
-      min: [0, "Email attempts cannot be negative"],
-    },
-    sentAt: {
-      type: Date,
-      default: null,
-    },
-    error: {
-      type: String,
-      default: null,
-      maxlength: [500, "Error summary cannot exceed 500 characters"],
     },
     idempotencyKey: {
       type: String,

@@ -69,16 +69,16 @@ Copy-Item .env.example .env
 
 | Variable | Default | Purpose |
 | :--- | :--- | :--- |
-| `HOST` | `127.0.0.1` | HTTP bind host |
+| `HOST` | `0.0.0.0` | HTTP bind host |
 | `PORT` | `8000` | HTTP bind port |
-| `ENVIRONMENT` | `development` | `development` or `production` (disables Swagger in prod) |
-| `AI_SERVICE_API_KEY` | *(empty)* | Optional service-to-service header (`X-API-Key`) |
-| `OPENROUTER_API_KEY` | *(your key)* | OpenRouter Bearer authentication key |
+| `ENVIRONMENT` | `development` | `development` or `production` (disables Swagger and enforces `AI_SERVICE_API_KEY` in prod) |
+| `AI_SERVICE_API_KEY` | *(required in prod)* | Service-to-service header (`X-API-Key`) |
+| `OPENROUTER_API_KEY` | *(optional)* | OpenRouter Bearer authentication key |
 | `OPENROUTER_MODEL` | `nvidia/nemotron-3.5-super-vl:free` | Model slug for vision and extraction |
 | `OPENROUTER_BASE_URL`| `https://openrouter.ai/api/v1` | OpenRouter endpoint |
-| `TESSERACT_PATH` | `C:\Program Files\Tesseract-OCR\tesseract.exe` | Path to tesseract executable |
-| `EMBEDDING_PROVIDER` | `local` | `local` (384-dim) or `openrouter` (1024-dim) |
-| `EMBEDDING_MODEL` | `sentence-transformers/all-MiniLM-L6-v2` | Embedding model identifier |
+| `TESSERACT_PATH` | *(auto-detected)* | Path to tesseract executable |
+| `EMBEDDING_PROVIDER` | `disabled` | `disabled` (default for Render Free) or `openrouter` |
+| `EMBEDDING_MODEL` | *(empty)* | Embedding model identifier when `EMBEDDING_PROVIDER=openrouter` |
 | `MAX_UPLOAD_SIZE_BYTES` | `10485760` (10MB) | File size boundary |
 | `MAX_PDF_PAGES` | `15` | Maximum PDF pages processed |
 | `CORS_ORIGINS` | `http://localhost:4000,http://localhost:5173` | Allowed CORS origins |
@@ -111,9 +111,9 @@ Returns system operational state, OCR availability, and model configurations.
   "version": "1.0.0",
   "environment": "development",
   "tesseract_available": true,
-  "tesseract_path": "C:\\Program Files\\Tesseract-OCR\\tesseract.exe",
-  "embedding_provider": "local",
-  "embedding_model": "sentence-transformers/all-MiniLM-L6-v2",
+  "tesseract_path": null,
+  "embedding_provider": "disabled",
+  "embedding_model": "",
   "openrouter_configured": true,
   "openrouter_model": "nvidia/nemotron-3.5-super-vl:free"
 }

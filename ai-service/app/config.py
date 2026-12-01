@@ -20,7 +20,7 @@ class Settings(BaseSettings):
     """Central configuration for ProofNest AI Service."""
 
     # Server configuration
-    HOST: str = "127.0.0.1"
+    HOST: str = "0.0.0.0"
     PORT: int = 8000
     ENVIRONMENT: str = "development"
     LOG_LEVEL: str = "INFO"
@@ -40,9 +40,9 @@ class Settings(BaseSettings):
     TESSERACT_PATH: Optional[str] = None
 
     # Embedding Configuration
-    EMBEDDING_PROVIDER: str = "local"  # 'local' or 'openrouter'
+    EMBEDDING_PROVIDER: str = "disabled"  # 'disabled' (default on Render Free) or 'openrouter'
     EMBEDDING_API_KEY: Optional[str] = None
-    EMBEDDING_MODEL: str = "sentence-transformers/all-MiniLM-L6-v2"
+    EMBEDDING_MODEL: str = ""
 
     # Security & Upload Limits
     MAX_UPLOAD_SIZE_BYTES: int = 10 * 1024 * 1024  # 10 MB default

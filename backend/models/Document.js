@@ -54,18 +54,36 @@ const documentSchema = new mongoose.Schema(
     },
     fileUrl: {
       type: String,
-      required: [true, "File URL is required"],
       trim: true,
+      default: "",
+    },
+    gridfsFileId: {
+      type: mongoose.Schema.Types.ObjectId,
+      default: null,
+      index: true,
     },
     fileName: {
       type: String,
       required: [true, "File name is required"],
       trim: true,
     },
+    fileSize: {
+      type: Number,
+      min: [0, "File size cannot be negative"],
+      default: 0,
+    },
     mimeType: {
       type: String,
       trim: true,
       default: "application/pdf",
+    },
+    extractedText: {
+      type: String,
+      default: "",
+    },
+    extractedData: {
+      type: mongoose.Schema.Types.Mixed,
+      default: null,
     },
     uploadedAt: {
       type: Date,

@@ -11,6 +11,10 @@ const AppError = require("./utils/AppError");
 const { createSessionStore } = require("./config/sessionStore");
 const createAuthRoutes = require("./routes/authRoutes");
 const createNotificationRoutes = require("./routes/notificationRoutes");
+const createProductRoutes = require("./routes/productRoutes");
+const createDocumentRoutes = require("./routes/documentRoutes");
+const createRepairRoutes = require("./routes/repairRoutes");
+const createAiRoutes = require("./routes/aiRoutes");
 const {
   createCsrfOriginGuard,
   isTrustedOrigin,
@@ -104,6 +108,48 @@ const createApp = (config = loadEnv(), dependencies = {}) => {
     createNotificationRoutes({
       UserModel: dependencies.UserModel,
       NotificationModel: dependencies.NotificationModel,
+    })
+  );
+
+  app.use(
+    "/api/products",
+    createProductRoutes({
+      UserModel: dependencies.UserModel,
+      ProductModel: dependencies.ProductModel,
+      DocumentModel: dependencies.DocumentModel,
+      RepairModel: dependencies.RepairModel,
+      timezone: config.APP_TIMEZONE,
+    })
+  );
+
+  app.use(
+    "/api/documents",
+    createDocumentRoutes({
+      UserModel: dependencies.UserModel,
+      DocumentModel: dependencies.DocumentModel,
+      ProductModel: dependencies.ProductModel,
+      storage: dependencies.storage,
+    })
+  );
+
+  app.use(
+    "/api/repairs",
+    createRepairRoutes({
+      UserModel: dependencies.UserModel,
+      RepairModel: dependencies.RepairModel,
+      ProductModel: dependencies.ProductModel,
+    })
+  );
+
+  app.use(
+    "/api/ai",
+    createAiRoutes({
+      config,
+      UserModel: dependencies.UserModel,
+      DocumentModel: dependencies.DocumentModel,
+      ProductModel: dependencies.ProductModel,
+      storage: dependencies.storage,
+      aiClient: dependencies.aiClient,
     })
   );
 

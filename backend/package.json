@@ -7,12 +7,10 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node --watch server.js",
-    "test": "node --test tests/foundation.test.js tests/auth.test.js",
+    "test": "node --test tests/foundation.test.js tests/auth.test.js tests/api.test.js",
     "test:db": "node tests/database.test.js",
     "test:atlas": "node tests/verifyAtlasConnection.js",
-    "test:email": "node --test tests/email.test.js",
     "test:reminders": "node --test tests/warrantyReminder.test.js tests/notificationApi.test.js",
-    "email:test": "node scripts/sendTestEmail.js",
     "reminders:run": "node scripts/runWarrantyReminders.js"
   },
   "dependencies": {
@@ -26,6 +24,6 @@
     "helmet": "^8.1.0",
     "mongoose": "^9.0.2",
     "morgan": "^1.10.1",
-    "nodemailer": "^10.6.2"
+    "multer": "^2.5.0"
   }
 }

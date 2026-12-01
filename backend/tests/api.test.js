@@ -1,0 +1,495 @@
+const assert = require("node:assert/strict");
+const test = require("node:test");
+const http = require("node:http");
+const mongoose = require("mongoose");
+const cookieSignature = require("cookie-signature");
+const { Store } = require("express-session");
+const createApp = require("../app");
+const { User, Product, Document, Repair } = require("../models");
+const connectDB = require("../config/db");
+const { disconnectDB } = require("../config/db");
+const { AiServiceClient } = require("../services/aiClient");
+const { validateUploadedFile } = require("../utils/fileValidation");
+
+class TestSessionStore extends Store {
+  constructor() {
+    super();
+    this.sessions = new Map();
+  }
+  get(sid, cb) {
+    const raw = this.sessions.get(sid);
+    cb(null, raw ? JSON.parse(raw) : null);
+  }
+  set(sid, data, cb) {
+    this.sessions.set(sid, JSON.stringify(data));
+    if (cb) cb(null);
+  }
+  destroy(sid, cb) {
+    this.sessions.delete(sid);
+    if (cb) cb(null);
+  }
+}
+
+const config = {
+  NODE_ENV: "test",
+  PORT: 4003,
+  MONGO_URI: process.env.MONGO_TEST_URI || "mongodb://127.0.0.1:27017/proofnest_test",
+  FRONTEND_URL: "http://localhost:5173",
+  SESSION_SECRET: "api-integration-test-secret-0123456789",
+  TRUST_PROXY: 0,
+  APP_TIMEZONE: "Asia/Kolkata",
+  AI_SERVICE_URL: "http://127.0.0.1:8000",
+  AI_SERVICE_API_KEY: "test-ai-key",
+  AI_SERVICE_TIMEOUT_MS: 5000,
+};
+
+const buildMultipartBody = ({ fieldName = "file", filename, contentType, buffer, fields = {} }) => {
+  const boundary = "----ProofNestBoundary" + Math.random().toString(16).slice(2);
+  const parts = [];
+
+  for (const [k, v] of Object.entries(fields)) {
+    parts.push(
+      Buffer.from(
+        `--${boundary}\r\nContent-Disposition: form-data; name="${k}"\r\n\r\n${v}\r\n`
+      )
+    );
+  }
+
+  parts.push(
+    Buffer.from(
+      `--${boundary}\r\nContent-Disposition: form-data; name="${fieldName}"; filename="${filename}"\r\nContent-Type: ${contentType}\r\n\r\n`
+    )
+  );
+  parts.push(buffer);
+  parts.push(Buffer.from(`\r\n--${boundary}--\r\n`));
+
+  return {
+    boundary,
+    body: Buffer.concat(parts),
+  };
+};
+
+test("Backend Product, Document/GridFS, Repair, and AI APIs", async (t) => {
+  let dbConnected = false;
+  let sessionStore;
+  let app;
+  let server;
+  let port;
+  let lastAiChatPayload = null;
+  let aiShouldFail = false;
+
+  const mockAiClient = {
+    extractDocument: async ({ filename }) => {
+      if (aiShouldFail) {
+        const err = new Error("AI service is temporarily unavailable");
+        err.statusCode = 503;
+        throw err;
+      }
+      return {
+        success: true,
+        document_type: "INVOICE",
+        confidence: 0.92,
+        raw_text: `Extracted text from ${filename}`,
+        extracted_data: { merchant: "Acme Store", purchase_amount: 499 },
+      };
+    },
+    classifyDocument: async ({ text }) => ({
+      success: true,
+      document_type: text && text.includes("INVOICE") ? "INVOICE" : "OTHER",
+      confidence: 0.9,
+    }),
+    validateData: async ({ documentType, data }) => ({
+      success: true,
+      is_valid: true,
+      document_type: documentType,
+      validated_data: data,
+    }),
+    chat: async (payload) => {
+      lastAiChatPayload = payload;
+      return {
+        success: true,
+        reply: "Grounded reply",
+        sources: ["document"],
+        confidence: 0.95,
+        is_grounded: true,
+      };
+    },
+    generateEmbeddings: async () => {
+      const AppError = require("../utils/AppError");
+      throw new AppError("Embeddings are disabled", 503, "AI_FEATURE_UNAVAILABLE");
+    },
+    searchSimilar: async () => {
+      const AppError = require("../utils/AppError");
+      throw new AppError("Embeddings are disabled", 503, "AI_FEATURE_UNAVAILABLE");
+    },
+  };
+
+  const request = (method, reqPath, { headers = {}, body = null, rawBody = null } = {}) =>
+    new Promise((resolve, reject) => {
+      const reqHeaders = {
+        Origin: "http://localhost:5173",
+        ...headers,
+      };
+      let payload = rawBody;
+      if (body !== null && rawBody === null) {
+        payload = Buffer.from(JSON.stringify(body));
+        reqHeaders["Content-Type"] = "application/json";
+        reqHeaders["Content-Length"] = payload.length;
+      } else if (rawBody !== null) {
+        reqHeaders["Content-Length"] = rawBody.length;
+      }
+
+      const req = http.request(
+        { hostname: "127.0.0.1", port, method, path: reqPath, headers: reqHeaders },
+        (res) => {
+          const chunks = [];
+          res.on("data", (c) => chunks.push(c));
+          res.on("end", () => {
+            const buf = Buffer.concat(chunks);
+            let json = null;
+            try {
+              json = JSON.parse(buf.toString("utf8"));
+            } catch {
+              json = null;
+            }
+            resolve({ status: res.statusCode, headers: res.headers, body: json, raw: buf });
+          });
+        }
+      );
+      req.on("error", reject);
+      if (payload) req.write(payload);
+      req.end();
+    });
+
+  const makeCookie = (userId) => {
+    const sid = "sid-" + Math.random().toString(36).slice(2);
+    sessionStore.set(sid, {
+      cookie: { maxAge: 86400000, httpOnly: true },
+      userId: userId.toString(),
+    });
+    const signed = "s:" + cookieSignature.sign(sid, config.SESSION_SECRET);
+    return `proofnest.sid=${encodeURIComponent(signed)}`;
+  };
+
+  t.before(async () => {
+    await connectDB(config.MONGO_URI);
+    dbConnected = true;
+    sessionStore = new TestSessionStore();
+    app = createApp(config, {
+      sessionStoreFactory: () => sessionStore,
+      aiClient: mockAiClient,
+    });
+    server = http.createServer(app);
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", () => {
+      port = server.address().port;
+      resolve();
+    }));
+  });
+
+  t.after(async () => {
+    if (server) await new Promise((resolve) => server.close(resolve));
+    if (dbConnected) await disconnectDB();
+  });
+
+  await t.test("fileValidation rejects spoofed extensions, bad magic bytes, and >10MB", () => {
+    const spoofed = validateUploadedFile({
+      originalname: "invoice.pdf",
+      mimetype: "application/pdf",
+      buffer: Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00]),
+    });
+    assert.strictEqual(spoofed.valid, false);
+
+    const tooBig = validateUploadedFile({
+      originalname: "big.pdf",
+      mimetype: "application/pdf",
+      buffer: Buffer.alloc(10 * 1024 * 1024 + 1, 0x25),
+    });
+    assert.strictEqual(tooBig.valid, false);
+
+    const validPdf = validateUploadedFile({
+      originalname: "../../etc/passwd/receipt.pdf",
+      mimetype: "application/pdf",
+      buffer: Buffer.from("%PDF-1.4\n%test\n"),
+    });
+    assert.strictEqual(validPdf.valid, true);
+    assert.strictEqual(validPdf.sanitizedName, "receipt.pdf");
+    assert.strictEqual(validPdf.detectedMime, "application/pdf");
+  });
+
+  await t.test("Product CRUD, search, filter, warranty details, and ownership isolation", async () => {
+    const ts = Date.now();
+    const alice = await User.create({
+      name: "Alice Prod",
+      email: `alice_prod_${ts}@example.com`,
+      password: "password123",
+    });
+    const bob = await User.create({
+      name: "Bob Prod",
+      email: `bob_prod_${ts}@example.com`,
+      password: "password123",
+    });
+    const aliceCookie = makeCookie(alice._id);
+    const bobCookie = makeCookie(bob._id);
+
+    // Create product
+    const createRes = await request("POST", "/api/products", {
+      headers: { Cookie: aliceCookie },
+      body: {
+        name: "ThinkPad X1 Carbon",
+        brand: "Lenovo",
+        category: "Laptops",
+        purchaseDate: "2026-01-01",
+        warrantyExpiry: "2027-01-01",
+        purchasePrice: 1500,
+      },
+    });
+    assert.strictEqual(createRes.status, 201);
+    const productId = createRes.body.data.product._id;
+
+    // List + search + filter
+    const searchRes = await request("GET", "/api/products?search=ThinkPad&category=Laptops", {
+      headers: { Cookie: aliceCookie },
+    });
+    assert.strictEqual(searchRes.status, 200);
+    assert.strictEqual(searchRes.body.data.products.length, 1);
+
+    // Bob cannot read, update, or delete Alice's product
+    const bobGet = await request("GET", `/api/products/${productId}`, {
+      headers: { Cookie: bobCookie },
+    });
+    assert.strictEqual(bobGet.status, 404);
+
+    const bobPatch = await request("PATCH", `/api/products/${productId}`, {
+      headers: { Cookie: bobCookie },
+      body: { name: "Hacked" },
+    });
+    assert.strictEqual(bobPatch.status, 404);
+
+    // Warranty details
+    const warrantyRes = await request("GET", `/api/products/${productId}/warranty`, {
+      headers: { Cookie: aliceCookie },
+    });
+    assert.strictEqual(warrantyRes.status, 200);
+    assert.strictEqual(warrantyRes.body.data.warranty.hasWarranty, true);
+    assert.strictEqual(warrantyRes.body.data.warranty.timezone, "Asia/Kolkata");
+
+    // Delete
+    const delRes = await request("DELETE", `/api/products/${productId}`, {
+      headers: { Cookie: aliceCookie },
+    });
+    assert.strictEqual(delRes.status, 200);
+
+    await User.deleteMany({ _id: { $in: [alice._id, bob._id] } });
+  });
+
+  await t.test("Document GridFS upload, download, ownership, and delete", async () => {
+    const ts = Date.now();
+    const alice = await User.create({
+      name: "Alice Doc",
+      email: `alice_doc_${ts}@example.com`,
+      password: "password123",
+    });
+    const bob = await User.create({
+      name: "Bob Doc",
+      email: `bob_doc_${ts}@example.com`,
+      password: "password123",
+    });
+    const aliceCookie = makeCookie(alice._id);
+    const bobCookie = makeCookie(bob._id);
+
+    const product = await Product.create({
+      user: alice._id,
+      name: "Sony WH-1000XM5",
+      category: "Audio",
+    });
+
+    const pdfBytes = Buffer.from("%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n");
+    const mp = buildMultipartBody({
+      filename: "warranty_card.pdf",
+      contentType: "application/pdf",
+      buffer: pdfBytes,
+      fields: {
+        title: "Sony Warranty",
+        type: "warranty",
+        productId: product._id.toString(),
+      },
+    });
+
+    const uploadRes = await request("POST", "/api/documents", {
+      headers: {
+        Cookie: aliceCookie,
+        "Content-Type": `multipart/form-data; boundary=${mp.boundary}`,
+      },
+      rawBody: mp.body,
+    });
+    assert.strictEqual(uploadRes.status, 201);
+    const docId = uploadRes.body.data.document._id;
+    assert.ok(uploadRes.body.data.document.gridfsFileId);
+
+    // Download by Alice succeeds and matches bytes
+    const dlRes = await request("GET", `/api/documents/${docId}/download`, {
+      headers: { Cookie: aliceCookie },
+    });
+    assert.strictEqual(dlRes.status, 200);
+    assert.strictEqual(dlRes.headers["content-type"], "application/pdf");
+    assert.deepStrictEqual(dlRes.raw, pdfBytes);
+
+    // Download by Bob is denied
+    const bobDl = await request("GET", `/api/documents/${docId}/download`, {
+      headers: { Cookie: bobCookie },
+    });
+    assert.strictEqual(bobDl.status, 404);
+
+    // Delete by Alice cleans up document & GridFS
+    const delRes = await request("DELETE", `/api/documents/${docId}`, {
+      headers: { Cookie: aliceCookie },
+    });
+    assert.strictEqual(delRes.status, 200);
+
+    await Product.deleteOne({ _id: product._id });
+    await User.deleteMany({ _id: { $in: [alice._id, bob._id] } });
+  });
+
+  await t.test("Repair CRUD and product ownership enforcement", async () => {
+    const ts = Date.now();
+    const alice = await User.create({
+      name: "Alice Repair",
+      email: `alice_rep_${ts}@example.com`,
+      password: "password123",
+    });
+    const bob = await User.create({
+      name: "Bob Repair",
+      email: `bob_rep_${ts}@example.com`,
+      password: "password123",
+    });
+    const aliceCookie = makeCookie(alice._id);
+    const bobCookie = makeCookie(bob._id);
+
+    const aliceProduct = await Product.create({
+      user: alice._id,
+      name: "OLED TV",
+      category: "Electronics",
+    });
+
+    // Bob cannot create a repair on Alice's product
+    const bobCreate = await request("POST", "/api/repairs", {
+      headers: { Cookie: bobCookie },
+      body: { productId: aliceProduct._id.toString(), issue: "Screen flicker" },
+    });
+    assert.strictEqual(bobCreate.status, 404);
+
+    // Alice creates, updates, lists, and deletes repair
+    const createRes = await request("POST", "/api/repairs", {
+      headers: { Cookie: aliceCookie },
+      body: { productId: aliceProduct._id.toString(), issue: "HDMI port loose", repairCost: 50 },
+    });
+    assert.strictEqual(createRes.status, 201);
+    const repairId = createRes.body.data.repair._id;
+
+    const patchRes = await request("PATCH", `/api/repairs/${repairId}`, {
+      headers: { Cookie: aliceCookie },
+      body: { status: "completed" },
+    });
+    assert.strictEqual(patchRes.status, 200);
+    assert.strictEqual(patchRes.body.data.repair.status, "completed");
+
+    const delRes = await request("DELETE", `/api/repairs/${repairId}`, {
+      headers: { Cookie: aliceCookie },
+    });
+    assert.strictEqual(delRes.status, 200);
+
+    await Product.deleteOne({ _id: aliceProduct._id });
+    await User.deleteMany({ _id: { $in: [alice._id, bob._id] } });
+  });
+
+  await t.test("AI routes enforce auth, DB-grounded chat context, and 503 handling", async () => {
+    const ts = Date.now();
+    const alice = await User.create({
+      name: "Alice AI",
+      email: `alice_ai_${ts}@example.com`,
+      password: "password123",
+    });
+    const bob = await User.create({
+      name: "Bob AI",
+      email: `bob_ai_${ts}@example.com`,
+      password: "password123",
+    });
+    const aliceCookie = makeCookie(alice._id);
+    const bobCookie = makeCookie(bob._id);
+
+    const aliceDoc = await Document.create({
+      user: alice._id,
+      title: "Alice Secret Invoice",
+      type: "invoice",
+      fileName: "secret.pdf",
+      extractedText: "Secret serial SN-9999",
+    });
+
+    // Unauthenticated rejected
+    const unauth = await request("POST", "/api/ai/classify", {
+      body: { text: "INVOICE #1" },
+    });
+    assert.strictEqual(unauth.status, 401);
+
+    // Bob cannot chat against Alice's document
+    const bobChat = await request("POST", "/api/ai/chat", {
+      headers: { Cookie: bobCookie },
+      body: {
+        message: "What is the serial number?",
+        documentId: aliceDoc._id.toString(),
+        document_context: { injected: "spoofed context" },
+      },
+    });
+    assert.strictEqual(bobChat.status, 404);
+
+    // Alice's chat uses DB-grounded context and ignores spoofed client document_context
+    const aliceChat = await request("POST", "/api/ai/chat", {
+      headers: { Cookie: aliceCookie },
+      body: {
+        message: "What is the serial number?",
+        documentId: aliceDoc._id.toString(),
+        document_context: { injected: "spoofed context" },
+      },
+    });
+    assert.strictEqual(aliceChat.status, 200);
+    assert.strictEqual(lastAiChatPayload.documentContext.title, "Alice Secret Invoice");
+    assert.strictEqual(lastAiChatPayload.documentContext.injected, undefined);
+
+    // Embeddings disabled returns 503
+    const embRes = await request("POST", "/api/ai/embeddings", {
+      headers: { Cookie: aliceCookie },
+      body: { texts: ["hello"] },
+    });
+    assert.strictEqual(embRes.status, 503);
+
+    await Document.deleteOne({ _id: aliceDoc._id });
+    await User.deleteMany({ _id: { $in: [alice._id, bob._id] } });
+  });
+
+  await t.test("AiServiceClient sends X-API-Key and enforces HTTPS in production", async () => {
+    const prodInsecure = new AiServiceClient({
+      baseUrl: "http://ai.example.com",
+      apiKey: "secret",
+      environment: "production",
+    });
+    await assert.rejects(() => prodInsecure.classifyDocument({ text: "hello" }), /HTTPS/i);
+
+    let capturedHeaders = null;
+    const client = new AiServiceClient({
+      baseUrl: "https://ai.example.com",
+      apiKey: "my-secret-key",
+      environment: "production",
+      fetchImpl: async (_url, opts) => {
+        capturedHeaders = opts.headers;
+        return new Response(JSON.stringify({ success: true, document_type: "INVOICE" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      },
+    });
+
+    const res = await client.classifyDocument({ text: "INVOICE" });
+    assert.strictEqual(res.success, true);
+    assert.strictEqual(capturedHeaders["X-API-Key"], "my-secret-key");
+  });
+});

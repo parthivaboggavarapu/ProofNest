@@ -61,26 +61,50 @@ def test_api_validate_data(client):
     assert val["calculated_expiry_date"] == "2025-03-01"
 
 
-def test_api_embeddings(client):
+def test_api_embeddings_disabled_returns_503(client):
     payload = {"texts": ["Document chunk 1", "Document chunk 2"]}
     res = client.post("/ai/embeddings", json=payload)
-    assert res.status_code == 200
-    data = res.json()
-    assert data["success"] is True
-    assert data["count"] == 2
-    assert data["dimensions"] == 384
-    assert len(data["embeddings"]) == 2
+    assert res.status_code == 503
+    assert "disabled" in res.json()["detail"].lower()
 
 
-def test_api_similarity(client):
+def test_api_similarity_disabled_returns_503(client):
     payload = {
         "query": "phone repair invoice",
         "documents": ["grocery receipt", "iPhone repair bill at Apple Store", "water bill"],
         "top_k": 2
     }
     res = client.post("/ai/similarity", json=payload)
-    assert res.status_code == 200
-    data = res.json()
-    assert data["success"] is True
-    assert len(data["results"]) == 2
-    assert "iPhone" in data["results"][0]["document"]
+    assert res.status_code == 503
+    assert "disabled" in res.json()["detail"].lower()
+
+
+def test_api_key_enforced_when_configured(client, monkeypatch):
+    from app.config import settings
+    monkeypatch.setattr(settings, "AI_SERVICE_API_KEY", "super-secret-service-key")
+
+    res_missing = client.post("/ai/classify", json={"text": "Invoice #123"})
+    assert res_missing.status_code == 401
+
+    res_wrong = client.post(
+        "/ai/classify",
+        json={"text": "Invoice #123"},
+        headers={"X-API-Key": "wrong-key"},
+    )
+    assert res_wrong.status_code == 401
+
+    res_ok = client.post(
+        "/ai/classify",
+        json={"text": "Invoice #123 Total $50"},
+        headers={"X-API-Key": "super-secret-service-key"},
+    )
+    assert res_ok.status_code == 200
+
+
+def test_api_key_fail_closed_in_production_without_key(client, monkeypatch):
+    from app.config import settings
+    monkeypatch.setattr(settings, "ENVIRONMENT", "production")
+    monkeypatch.setattr(settings, "AI_SERVICE_API_KEY", None)
+
+    res = client.post("/ai/classify", json={"text": "Invoice #123"})
+    assert res.status_code == 503

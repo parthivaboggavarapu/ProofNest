@@ -116,26 +116,64 @@ const validateEnv = (source) => {
     }
   }
 
-  const notificationEmailEnabled =
-    source.NOTIFICATION_EMAIL_ENABLED === "true" ||
-    source.NOTIFICATION_EMAIL_ENABLED === "1";
+  const appTimezone = (source.APP_TIMEZONE || "Asia/Kolkata").trim();
+  try {
+    Intl.DateTimeFormat(undefined, { timeZone: appTimezone });
+  } catch {
+    errors.push({
+      field: "APP_TIMEZONE",
+      message: "APP_TIMEZONE must be a valid IANA timezone identifier",
+    });
+  }
 
-  if (notificationEmailEnabled) {
-    const smtpUser = source.SMTP_USER || source.EMAIL_USER;
-    const smtpPass = source.SMTP_PASSWORD || source.EMAIL_PASSWORD;
-    if (!smtpUser || smtpUser.trim() === "") {
+  let aiServiceUrl = "";
+  if (typeof source.AI_SERVICE_URL === "string" && source.AI_SERVICE_URL.trim() !== "") {
+    const rawAiUrl = source.AI_SERVICE_URL.trim();
+    try {
+      const parsedAiUrl = new URL(rawAiUrl);
+      const isValidProtocol =
+        nodeEnv === "production"
+          ? parsedAiUrl.protocol === "https:"
+          : parsedAiUrl.protocol === "http:" || parsedAiUrl.protocol === "https:";
+      if (!isValidProtocol) {
+        errors.push({
+          field: "AI_SERVICE_URL",
+          message:
+            nodeEnv === "production"
+              ? "AI_SERVICE_URL must use HTTPS in production"
+              : "AI_SERVICE_URL must be a valid HTTP(S) URL",
+        });
+      } else {
+        aiServiceUrl = parsedAiUrl.origin + parsedAiUrl.pathname.replace(/\/+$/, "");
+      }
+    } catch {
       errors.push({
-        field: "SMTP_USER",
-        message: "SMTP_USER is required when NOTIFICATION_EMAIL_ENABLED=true",
-      });
-    }
-    if (!smtpPass || smtpPass.trim() === "") {
-      errors.push({
-        field: "SMTP_PASSWORD",
-        message: "SMTP_PASSWORD is required when NOTIFICATION_EMAIL_ENABLED=true",
+        field: "AI_SERVICE_URL",
+        message: "AI_SERVICE_URL must be a valid URL",
       });
     }
   }
+
+  let aiServiceTimeoutMs = 30000;
+  if (
+    typeof source.AI_SERVICE_TIMEOUT_MS === "string" &&
+    source.AI_SERVICE_TIMEOUT_MS.trim() !== ""
+  ) {
+    const parsedTimeout = Number(source.AI_SERVICE_TIMEOUT_MS.trim());
+    if (!Number.isInteger(parsedTimeout) || parsedTimeout < 1000 || parsedTimeout > 120000) {
+      errors.push({
+        field: "AI_SERVICE_TIMEOUT_MS",
+        message: "AI_SERVICE_TIMEOUT_MS must be an integer between 1000 and 120000",
+      });
+    } else {
+      aiServiceTimeoutMs = parsedTimeout;
+    }
+  }
+
+  const aiServiceApiKey =
+    typeof source.AI_SERVICE_API_KEY === "string"
+      ? source.AI_SERVICE_API_KEY.trim()
+      : "";
 
   if (errors.length > 0) {
     const error = new Error(
@@ -155,11 +193,10 @@ const validateEnv = (source) => {
     FRONTEND_URL: new URL(frontendUrl).origin,
     SESSION_SECRET: sessionSecret,
     TRUST_PROXY: trustProxy,
-    NOTIFICATION_EMAIL_ENABLED: notificationEmailEnabled,
-    SMTP_HOST: source.SMTP_HOST || source.EMAIL_HOST || "smtp.gmail.com",
-    SMTP_PORT: Number(source.SMTP_PORT || source.EMAIL_PORT || 465),
-    SMTP_USER: source.SMTP_USER || source.EMAIL_USER || "",
-    SMTP_FROM: source.SMTP_FROM || source.EMAIL_FROM || "",
+    APP_TIMEZONE: appTimezone,
+    AI_SERVICE_URL: aiServiceUrl,
+    AI_SERVICE_API_KEY: aiServiceApiKey,
+    AI_SERVICE_TIMEOUT_MS: aiServiceTimeoutMs,
   });
 };
 

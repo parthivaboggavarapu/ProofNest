@@ -49,8 +49,25 @@ def test_e2e_unsupported_document(client):
     assert "Unsupported file extension" in data["errors"][0]
 
 
-def test_e2e_embeddings_semantic_flow(client):
-    # 1. Embed query and documents
+def test_e2e_embeddings_semantic_flow(client, monkeypatch):
+    from unittest.mock import MagicMock, patch
+    from app.services.embedding_service import embedding_service
+    from app.config import settings
+
+    monkeypatch.setattr(embedding_service, "provider", "openrouter")
+    monkeypatch.setattr(settings, "EMBEDDING_API_KEY", "sk-test-e2e-key")
+
+    mock_response = MagicMock()
+    mock_response.status_code = 200
+    mock_response.json.return_value = {
+        "data": [
+            {"embedding": [1.0, 0.0, 0.0]},  # query
+            {"embedding": [0.95, 0.05, 0.0]},  # MacBook warranty
+            {"embedding": [0.1, 0.9, 0.0]},   # dry cleaning
+            {"embedding": [0.0, 0.1, 0.9]},   # restaurant bill
+        ]
+    }
+
     payload = {
         "query": "laptop screen warranty claim",
         "documents": [
@@ -60,11 +77,15 @@ def test_e2e_embeddings_semantic_flow(client):
         ],
         "top_k": 3
     }
-    res = client.post("/ai/similarity", json=payload)
+
+    with patch("httpx.Client") as mock_client_cls:
+        mock_client_cls.return_value.__enter__.return_value.post.return_value = mock_response
+        res = client.post("/ai/similarity", json=payload)
+
     assert res.status_code == 200
     results = res.json()["results"]
 
-    # 2. Verify ranking: MacBook warranty must rank #1
+    # Verify ranking: MacBook warranty must rank #1
     assert "MacBook" in results[0]["document"]
     assert results[0]["score"] > results[1]["score"]
     assert results[0]["score"] > results[2]["score"]

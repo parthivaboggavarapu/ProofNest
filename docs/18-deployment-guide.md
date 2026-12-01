@@ -130,3 +130,100 @@ jobs:
 - **Readiness Probe:** `GET /health/ready` verifies live connectivity to MongoDB and S3 storage before accepting incoming user traffic.
 - **Error Tracking:** Sentry integration for unhandled backend exceptions and frontend crash reporting.
 
+---
+
+## 6. Automated In-App Warranty Reminders via GitHub Actions
+
+Render Free Web Services spin down (sleep) after 15 minutes of inactivity, so in-memory timers cannot run reliably. ProofNest uses a serverless GitHub Actions cron workflow to evaluate expiring warranties and persist in-app notifications in MongoDB.
+
+> **Note:** Outgoing email delivery is disabled in the current release. Reminders are delivered as in-app notifications visible in `/api/notifications`.
+
+### 6.1 GitHub Actions Workflow Setup
+The workflow is located at `.github/workflows/warranty-reminders.yml`:
+- **Schedule:** Daily at `00:30 UTC` (`06:00 Asia/Kolkata` / IST).
+- **Manual Trigger:** Supports `workflow_dispatch` from the Actions tab.
+- **Runtime:** Node.js 22 executing `npm run reminders:run` inside `backend/`.
+- **Concurrency & Timeout:** Prevents overlapping runs and enforces a 15-minute timeout.
+
+### 6.2 Required GitHub Repository Secret
+Navigate to **Settings** > **Secrets and variables** > **Actions** and add:
+
+| Secret Name | Description | Example / Note |
+|---|---|---|
+| `MONGO_URI` | MongoDB Atlas Production Connection String (`ProofNestCluster` / `proofnest`) | `mongodb+srv://...` |
+
+---
+
+## 7. Render Free ($0) Deployment Configuration
+
+### 7.1 Shared Free Instance Hours & Cold Starts
+- Render Free provides **750 free instance hours per month shared across all free web services** in a workspace. Running two separate web services (`backend` and `ai-service`) shares this pool.
+- Free services spin down after **15 minutes of inactivity**. The first request after sleep incurs a cold-start delay (typically 30–60 seconds).
+- Render Free has **ephemeral local disk**; all uploaded user documents are stored durably in **MongoDB GridFS** (`documents` bucket in the `proofnest` database).
+
+### 7.2 Node.js Backend Web Service
+- **Root Directory:** `backend`
+- **Runtime:** Node.js 22
+- **Build Command:** `npm ci`
+- **Start Command:** `npm start`
+- **Health Check Path:** `/api/health`
+
+**Environment Variables:**
+
+| Variable | Required | Value / Notes |
+|---|---|---|
+| `NODE_ENV` | Yes | `production` |
+| `PORT` | Yes (Render sets automatically) | e.g. `10000` |
+| `MONGO_URI` | Yes | `mongodb+srv://...` (`ProofNestCluster` / `proofnest`) |
+| `FRONTEND_URL` | Yes | `https://your-frontend-app.onrender.com` |
+| `SESSION_SECRET` | Yes | 32+ character random secret |
+| `TRUST_PROXY` | Yes | `1` |
+| `APP_TIMEZONE` | No | `Asia/Kolkata` (default) |
+| `AI_SERVICE_URL` | Yes (for AI features) | `https://your-ai-service.onrender.com` |
+| `AI_SERVICE_API_KEY` | Yes (for AI features) | Shared secret matching `ai-service` |
+| `AI_SERVICE_TIMEOUT_MS` | No | `30000` (default) |
+
+### 7.3 Python AI / OCR Web Service
+- **Root Directory:** `ai-service`
+- **Runtime:** Docker (`ai-service/Dockerfile`, includes `tesseract-ocr` and runs 1 Uvicorn worker)
+- **Health Check Path:** `/health`
+
+**Environment Variables:**
+
+| Variable | Required | Value / Notes |
+|---|---|---|
+| `ENVIRONMENT` | Yes | `production` |
+| `PORT` | Yes (Render sets automatically) | `8000` |
+| `HOST` | No | `0.0.0.0` |
+| `AI_SERVICE_API_KEY` | Yes | Shared secret matching `backend` (`X-API-Key`) |
+| `OPENROUTER_API_KEY` | No | Optional; OCR and deterministic extraction work without it |
+| `OPENROUTER_MODEL` | No | `nvidia/nemotron-3.5-super-vl:free` |
+| `OPENROUTER_BASE_URL` | No | `https://openrouter.ai/api/v1` |
+| `OPENROUTER_TIMEOUT_SECONDS` | No | `30.0` |
+| `OPENROUTER_MAX_RETRIES` | No | `3` |
+| `OCR_ENGINE` | No | `tesseract` |
+| `EMBEDDING_PROVIDER` | No | `disabled` (default for Render Free; set `openrouter` + key to enable) |
+| `EMBEDDING_API_KEY` | No | Optional OpenRouter key for embeddings |
+| `EMBEDDING_MODEL` | No | Optional embedding model ID |
+| `MAX_UPLOAD_SIZE_BYTES` | No | `10485760` (10 MB) |
+| `MAX_PDF_PAGES` | No | `15` |
+
+### 7.4 Optional Atlas Vector Search Index (Future Semantic Search)
+Semantic search is disabled by default (`EMBEDDING_PROVIDER=disabled`). If you enable an embedding provider and store document vectors in MongoDB Atlas, create an Atlas Search Vector Index on the target collection:
+```json
+{
+  "fields": [
+    {
+      "type": "vector",
+      "path": "embedding",
+      "numDimensions": 1024,
+      "similarity": "cosine"
+    },
+    {
+      "type": "filter",
+      "path": "user"
+    }
+  ]
+}
+```
+

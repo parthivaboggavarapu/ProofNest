@@ -3,8 +3,8 @@
 /**
  * ProofNest Standalone Warranty Reminder Runner
  *
- * Evaluates expiring product warranties across milestones (30d, 7d, 3d, 1d, 0d),
- * atomically creates notification records, dispatches emails, and persists delivery state.
+ * Evaluates expiring product warranties across milestones (30d, 7d, 3d, 1d, 0d)
+ * and atomically creates in-app notification records.
  *
  * Usage: node scripts/runWarrantyReminders.js
  * or:    npm run reminders:run
@@ -13,7 +13,6 @@
 const path = require("path");
 const dotenv = require("dotenv");
 
-// Load backend environment configuration
 dotenv.config({ path: path.resolve(__dirname, "../.env") });
 dotenv.config({ path: path.resolve(__dirname, "../../.env") });
 dotenv.config();
@@ -41,14 +40,14 @@ const run = async () => {
 
     console.log("\n[3/3] Execution Summary:");
     console.log(`  Total Evaluated: ${summary.processed}`);
-    console.log(`  Emails Sent:     ${summary.sent}`);
+    console.log(`  Created:         ${summary.created}`);
     console.log(`  Skipped:         ${summary.skipped}`);
     console.log(`  Failed:          ${summary.failed}`);
 
     if (summary.details.length > 0) {
       console.log("\nDetailed Milestone Processing:");
       summary.details.forEach((d) => {
-        const info = d.status === "sent" ? `to=${d.to} (msgId=${d.messageId})` : `reason=${d.reason || d.error}`;
+        const info = d.status === "created" ? `key=${d.idempotencyKey}` : `reason=${d.reason || d.error}`;
         console.log(`  - [${d.milestone}] Product ${d.productId}: ${d.status.toUpperCase()} (${info})`);
       });
     }

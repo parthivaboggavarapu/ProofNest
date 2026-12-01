@@ -1,0 +1,46 @@
+name: Automated Daily Warranty Reminders
+
+on:
+  schedule:
+    # Runs daily at 00:30 UTC (06:00 Asia/Kolkata / IST)
+    - cron: '30 0 * * *'
+  workflow_dispatch:
+    # Allows manual trigger from GitHub Actions tab
+
+permissions:
+  contents: read
+
+concurrency:
+  group: warranty-reminders
+  cancel-in-progress: false
+
+jobs:
+  run-reminders:
+    name: Process Due Warranty Reminders
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    defaults:
+      run:
+        working-directory: backend
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js runtime
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run standalone reminder process
+        env:
+          NODE_ENV: production
+          APP_TIMEZONE: Asia/Kolkata
+          MONGO_URI: ${{ secrets.MONGO_URI }}
+        run: npm run reminders:run

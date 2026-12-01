@@ -59,10 +59,6 @@ const userSchema = new mongoose.Schema(
       },
       default: "user",
     },
-    emailNotificationsEnabled: {
-      type: Boolean,
-      default: true,
-    },
   },
   {
     timestamps: true,

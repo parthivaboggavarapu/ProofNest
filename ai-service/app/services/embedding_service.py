@@ -1,147 +1,129 @@
-"""Embedding generation service supporting Local (all-MiniLM-L6-v2) and OpenRouter providers."""
+"""Embedding generation service supporting explicit configured providers (e.g., OpenRouter)."""
 
 import math
-import hashlib
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any
 import numpy as np
 import httpx
 from app.config import settings
 from app.utils.security import redact_secrets
 
 
+class EmbeddingUnavailableError(RuntimeError):
+    """Raised when embeddings are disabled or not configured."""
+
+
 class EmbeddingService:
-    """Singleton service for generating vector embeddings and calculating cosine similarity."""
+    """Service for generating validated vector embeddings and computing cosine similarity."""
 
     def __init__(self):
-        self.provider = settings.EMBEDDING_PROVIDER.lower()
-        self.model_name = settings.EMBEDDING_MODEL
-        self._local_model = None
-        self._local_tokenizer = None
-        self._local_initialized = False
-        self._expected_dim = 384 if "minilm" in self.model_name.lower() else 1024
+        self.provider = (settings.EMBEDDING_PROVIDER or "disabled").lower().strip()
+        self.model_name = (settings.EMBEDDING_MODEL or "").strip()
 
-    def get_dimensions(self) -> int:
-        return self._expected_dim
+    def is_configured(self) -> bool:
+        if self.provider == "openrouter":
+            return bool(settings.EMBEDDING_API_KEY or settings.OPENROUTER_API_KEY)
+        return False
 
-    def _init_local_model(self):
-        """Initializes local embedding model lazily once per process."""
-        if self._local_initialized:
-            return
+    @staticmethod
+    def _validate_vectors(vectors: List[List[float]]) -> int:
+        if not vectors or not isinstance(vectors, list):
+            raise RuntimeError("Embedding provider returned no vectors.")
 
-        # In production environments with full unblocked PyTorch, sentence-transformers can be selected
-        if self.provider == "sentence-transformers":
-            try:
-                from sentence_transformers import SentenceTransformer
-                self._local_model = SentenceTransformer(self.model_name, device="cpu")
-                self._local_initialized = True
-                return
-            except Exception:
-                self._local_model = None
+        expected_dim = len(vectors[0])
+        if expected_dim <= 0:
+            raise RuntimeError("Embedding provider returned empty vectors.")
 
-        self._local_initialized = True
+        for idx, vec in enumerate(vectors):
+            if not isinstance(vec, list) or len(vec) != expected_dim:
+                raise RuntimeError(
+                    f"Embedding dimension mismatch at index {idx}: expected {expected_dim}."
+                )
+            for val in vec:
+                if not isinstance(val, (int, float)) or math.isnan(val) or math.isinf(val):
+                    raise RuntimeError(
+                        f"Invalid non-finite embedding value at index {idx}."
+                    )
 
-    def _generate_deterministic_projection(self, text: str, dim: int = 384) -> List[float]:
-        """
-        Deterministic, seedable vector projection engine for environments where native C DLLs are blocked.
-        Produces unit-normalized, dense 384-dimensional vectors with semantic token affinity.
-        """
-        if not text or not text.strip():
-            # Return zero vector for empty input
-            return [0.0] * dim
+        return expected_dim
 
-        tokens = text.lower().strip().split()
-        vector = np.zeros(dim, dtype=np.float32)
-
-        for token in tokens:
-            # Hash token into deterministic pseudo-random seed
-            h = int(hashlib.sha256(token.encode("utf-8")).hexdigest(), 16)
-            rng = np.random.default_rng(h % (2**32))
-            token_vec = rng.standard_normal(dim)
-            vector += token_vec
-
-        norm = np.linalg.norm(vector)
-        if norm > 1e-9:
-            vector = vector / norm
-        else:
-            vector = np.ones(dim, dtype=np.float32) / math.sqrt(dim)
-
-        return vector.tolist()
-
-    def generate_local_embeddings(self, texts: List[str]) -> List[List[float]]:
-        """Generates embeddings using the local engine."""
-        self._init_local_model()
-
-        if self._local_model is not None:
-            try:
-                embeddings = self._local_model.encode(texts, convert_to_numpy=True, normalize_embeddings=True)
-                return [emb.tolist() for emb in embeddings]
-            except Exception:
-                pass
-
-        # Use deterministic 384-dimensional unit vector generation
-        results = []
-        for t in texts:
-            vec = self._generate_deterministic_projection(t, dim=self._expected_dim)
-            results.append(vec)
-        return results
-
-    def generate_openrouter_embeddings(self, texts: List[str]) -> List[List[float]]:
-        """Calls OpenRouter embeddings endpoint."""
+    def generate_openrouter_embeddings(self, texts: List[str]) -> Dict[str, Any]:
+        """Calls OpenRouter embeddings endpoint and validates returned dimensions and values."""
         api_key = settings.EMBEDDING_API_KEY or settings.OPENROUTER_API_KEY
         if not api_key:
-            raise ValueError("OpenRouter embedding requires OPENROUTER_API_KEY or EMBEDDING_API_KEY.")
+            raise EmbeddingUnavailableError(
+                "OpenRouter embeddings require OPENROUTER_API_KEY or EMBEDDING_API_KEY."
+            )
 
+        model = self.model_name or "baai/bge-large-en-v1.5"
         headers = {
             "Authorization": f"Bearer {api_key}",
-            "Content-Type": "application/json"
+            "Content-Type": "application/json",
         }
-        model = self.model_name if self.model_name and "sentence-transformers" not in self.model_name else "baai/bge-large-en-v1.5"
-
         payload = {
             "model": model,
-            "input": texts if len(texts) > 1 else texts[0]
+            "input": texts if len(texts) > 1 else texts[0],
         }
 
-        with httpx.Client(timeout=30.0) as client:
-            response = client.post(
-                "https://openrouter.ai/api/v1/embeddings",
-                headers=headers,
-                json=payload
-            )
+        try:
+            with httpx.Client(timeout=settings.OPENROUTER_TIMEOUT_SECONDS) as client:
+                response = client.post(
+                    f"{settings.OPENROUTER_BASE_URL.rstrip('/')}/embeddings",
+                    headers=headers,
+                    json=payload,
+                )
+        except httpx.TimeoutException as exc:
+            raise RuntimeError("Embedding provider request timed out.") from exc
+        except httpx.RequestError as exc:
+            raise RuntimeError(
+                f"Embedding provider request failed: {redact_secrets(str(exc))}"
+            ) from exc
 
         if response.status_code != 200:
             error_body = redact_secrets(response.text[:200])
-            raise RuntimeError(f"OpenRouter embedding failed ({response.status_code}): {error_body}")
+            raise RuntimeError(
+                f"OpenRouter embedding failed ({response.status_code}): {error_body}"
+            )
 
         data = response.json().get("data", [])
-        if not data:
-            raise RuntimeError("Empty embedding data received from OpenRouter.")
+        if not data or len(data) != len(texts):
+            raise RuntimeError("Incomplete embedding data received from OpenRouter.")
 
-        return [item["embedding"] for item in data]
+        embeddings = [[float(v) for v in item["embedding"]] for item in data]
+        dim = self._validate_vectors(embeddings)
+        return {"embeddings": embeddings, "dimensions": dim, "model": model}
 
     def embed_texts(self, texts: List[str]) -> Dict[str, Any]:
         """
-        Main embedding generation entry point.
-        Returns: { 'embeddings': List[List[float]], 'dimensions': int, 'model': str }
+        Generates embeddings using the configured genuine provider.
+        Raises EmbeddingUnavailableError if embeddings are disabled or unconfigured.
         """
         if not texts:
-            return {"embeddings": [], "dimensions": self._expected_dim, "model": self.model_name}
+            if not self.is_configured():
+                raise EmbeddingUnavailableError(
+                    "Embeddings are disabled. Configure EMBEDDING_PROVIDER=openrouter and an API key to enable."
+                )
+            return {"embeddings": [], "dimensions": 0, "model": self.model_name}
 
-        if self.provider == "openrouter":
-            embeddings = self.generate_openrouter_embeddings(texts)
-            dim = len(embeddings[0]) if embeddings else 1024
-            return {"embeddings": embeddings, "dimensions": dim, "model": self.model_name}
+        provider = (self.provider or "disabled").lower().strip()
+        if provider in ("disabled", "none", ""):
+            raise EmbeddingUnavailableError(
+                "Embeddings are disabled on this deployment. Configure EMBEDDING_PROVIDER=openrouter and an API key to enable."
+            )
 
-        # Default local provider
-        embeddings = self.generate_local_embeddings(texts)
-        dim = len(embeddings[0]) if embeddings else self._expected_dim
-        return {"embeddings": embeddings, "dimensions": dim, "model": self.model_name}
+        if provider == "openrouter":
+            return self.generate_openrouter_embeddings(texts)
+
+        raise EmbeddingUnavailableError(
+            f"Embeddings are disabled or unavailable for provider '{provider}'. Configure EMBEDDING_PROVIDER=openrouter and an API key to enable."
+        )
 
     @staticmethod
     def cosine_similarity(v1: List[float], v2: List[float]) -> float:
         """Computes cosine similarity between two numeric vectors with dimension validation."""
         if len(v1) != len(v2):
-            raise ValueError(f"Vector dimension mismatch: vector 1 has {len(v1)} dims, vector 2 has {len(v2)} dims.")
+            raise ValueError(
+                f"Vector dimension mismatch: vector 1 has {len(v1)} dims, vector 2 has {len(v2)} dims."
+            )
 
         a = np.array(v1, dtype=np.float32)
         b = np.array(v2, dtype=np.float32)
@@ -155,7 +137,9 @@ class EmbeddingService:
         similarity = float(np.dot(a, b) / (norm_a * norm_b))
         return round(max(-1.0, min(1.0, similarity)), 4)
 
-    def search_similar_documents(self, query: str, documents: List[str], top_k: int = 5) -> List[Dict[str, Any]]:
+    def search_similar_documents(
+        self, query: str, documents: List[str], top_k: int = 5
+    ) -> List[Dict[str, Any]]:
         """Ranks a list of candidate documents against a search query using cosine similarity."""
         if not query or not documents:
             return []
@@ -170,11 +154,7 @@ class EmbeddingService:
         scored = []
         for idx, doc in enumerate(documents):
             score = self.cosine_similarity(query_vec, doc_vecs[idx])
-            scored.append({
-                "document": doc,
-                "index": idx,
-                "score": score
-            })
+            scored.append({"document": doc, "index": idx, "score": score})
 
         scored.sort(key=lambda x: x["score"], reverse=True)
         return scored[:top_k]

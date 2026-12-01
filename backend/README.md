@@ -1,14 +1,15 @@
 # ProofNest backend
 
-Node.js + Express backend. The HTTP server, environment validation, security/request middleware, health endpoint, MongoDB-backed session authentication, and isolated foundation/authentication tests are implemented. Product, document, repair, and AI APIs remain out of scope.
+Node.js 22+ & Express backend. Implements environment validation, security/request middleware, health endpoint, MongoDB-backed session authentication, Product/Document(GridFS)/Repair/Notification REST APIs, in-app warranty reminder runner, and secure integration with the Python AI/OCR microservice. Outgoing email delivery is not enabled in the current release; reminders are delivered as in-app notifications.
 
 ## Run locally
 
 1. Copy `.env.example` to `.env` and set `MONGO_URI` to a development MongoDB database.
 2. Set `NODE_ENV`, `PORT`, `FRONTEND_URL`, and a unique `SESSION_SECRET` of at least 32 characters. `TRUST_PROXY` defaults to `0`.
-3. Run `npm install`.
-4. Run `npm run dev` for watch mode or `npm start` for the regular server.
-5. Run `npm test` for the isolated foundation tests. These tests do not connect to MongoDB.
+3. Optionally set `AI_SERVICE_URL` and `AI_SERVICE_API_KEY` to connect to the `ai-service/` microservice.
+4. Run `npm ci`.
+5. Run `npm run dev` for watch mode or `npm start` for the regular server.
+6. Run `npm test` for foundation, auth, and API integration tests, and `npm run test:reminders` for notification & warranty reminder tests.
 
 The health endpoint is `GET http://localhost:4000/api/health` with the default port.
 The database integration script requires `NODE_ENV=test` and `MONGO_TEST_URI` pointing to a separately provisioned test MongoDB deployment.
