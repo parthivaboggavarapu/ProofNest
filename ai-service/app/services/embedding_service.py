@@ -1,7 +1,7 @@
 """Embedding generation service supporting explicit configured providers (e.g., OpenRouter)."""
 
 import math
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Optional
 import numpy as np
 import httpx
 from app.config import settings
