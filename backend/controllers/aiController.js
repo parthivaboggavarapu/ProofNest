@@ -1,7 +1,8 @@
 const mongoose = require("mongoose");
-const { Document, Product } = require("../models");
+const { Document, Product, UserAiCredential } = require("../models");
 const AppError = require("../utils/AppError");
 const { validateUploadedFile } = require("../utils/fileValidation");
+const { decryptSecret } = require("../utils/encryption");
 const gridfsService = require("../services/gridfsService");
 
 const MAX_CHAT_MESSAGE_CHARS = 2000;
@@ -12,8 +13,21 @@ const createAiController = ({
   aiClient,
   DocumentModel = Document,
   ProductModel = Product,
+  CredentialModel = UserAiCredential,
+  encryptionKey = process.env.USER_AI_KEY_ENCRYPTION_KEY,
   storage = gridfsService,
 }) => {
+  const getUserOpenRouterKey = async (userId) => {
+    const cred = await CredentialModel.findOne({
+      user: userId,
+      provider: "openrouter",
+    }).select("+encryptedApiKey +iv +authTag +keyVersion");
+
+    if (!cred) {
+      return null;
+    }
+    return decryptSecret(cred, encryptionKey || process.env.USER_AI_KEY_ENCRYPTION_KEY);
+  };
   const resolveFileInput = async (req) => {
     const userId = req.session.userId;
 
@@ -76,11 +90,14 @@ const createAiController = ({
           ? req.body.documentType
           : undefined;
 
+      const userOpenRouterKey = await getUserOpenRouterKey(req.session.userId);
+
       const aiResult = await aiClient.extractDocument({
         buffer: resolved.buffer,
         filename: resolved.filename,
         mimeType: resolved.mimeType,
         documentType,
+        userOpenRouterKey,
       });
 
       if (resolved.document && aiResult && aiResult.success) {
@@ -101,12 +118,14 @@ const createAiController = ({
 
   const classifyDocument = async (req, res, next) => {
     try {
+      const userOpenRouterKey = await getUserOpenRouterKey(req.session.userId);
       const resolved = await resolveFileInput(req);
       if (resolved) {
         const aiResult = await aiClient.classifyDocument({
           buffer: resolved.buffer,
           filename: resolved.filename,
           mimeType: resolved.mimeType,
+          userOpenRouterKey,
         });
         return res.status(200).json({ success: true, data: aiResult });
       }
@@ -122,7 +141,10 @@ const createAiController = ({
         );
       }
 
-      const aiResult = await aiClient.classifyDocument({ text: text.slice(0, 20000) });
+      const aiResult = await aiClient.classifyDocument({
+        text: text.slice(0, 20000),
+        userOpenRouterKey,
+      });
       res.status(200).json({ success: true, data: aiResult });
     } catch (err) {
       next(err);
@@ -162,6 +184,18 @@ const createAiController = ({
           new AppError("A non-empty message is required", 422, "VALIDATION_ERROR")
         );
       }
+
+      const userOpenRouterKey = await getUserOpenRouterKey(userId);
+      if (!userOpenRouterKey) {
+        return next(
+          new AppError(
+            "Add your own OpenRouter API key in Settings to use ProofNest AI Chat.",
+            403,
+            "AI_KEY_REQUIRED"
+          )
+        );
+      }
+
       const message = body.message.trim().slice(0, MAX_CHAT_MESSAGE_CHARS);
 
       const history = Array.isArray(body.history)
@@ -253,6 +287,7 @@ const createAiController = ({
           typeof body.conversation_id === "string"
             ? body.conversation_id.slice(0, 100)
             : undefined,
+        userOpenRouterKey,
       });
 
       res.status(200).json({ success: true, data: aiResult });
@@ -273,7 +308,17 @@ const createAiController = ({
           )
         );
       }
-      const aiResult = await aiClient.generateEmbeddings({ texts });
+      const userOpenRouterKey = await getUserOpenRouterKey(req.session.userId);
+      if (!userOpenRouterKey) {
+        return next(
+          new AppError(
+            "Add your own OpenRouter API key in Settings to generate embeddings.",
+            403,
+            "AI_KEY_REQUIRED"
+          )
+        );
+      }
+      const aiResult = await aiClient.generateEmbeddings({ texts, userOpenRouterKey });
       res.status(200).json({ success: true, data: aiResult });
     } catch (err) {
       next(err);
@@ -291,10 +336,21 @@ const createAiController = ({
           new AppError("documents must be a non-empty array", 422, "VALIDATION_ERROR")
         );
       }
+      const userOpenRouterKey = await getUserOpenRouterKey(req.session.userId);
+      if (!userOpenRouterKey) {
+        return next(
+          new AppError(
+            "Add your own OpenRouter API key in Settings to run semantic search.",
+            403,
+            "AI_KEY_REQUIRED"
+          )
+        );
+      }
       const aiResult = await aiClient.searchSimilar({
         query: body.query.trim(),
         documents: body.documents,
         topK: body.top_k || body.topK || 5,
+        userOpenRouterKey,
       });
       res.status(200).json({ success: true, data: aiResult });
     } catch (err) {

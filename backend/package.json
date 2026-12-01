@@ -7,7 +7,7 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node --watch server.js",
-    "test": "node --test tests/foundation.test.js tests/auth.test.js tests/api.test.js",
+    "test": "node --test tests/foundation.test.js tests/auth.test.js tests/api.test.js tests/byok.test.js",
     "test:db": "node tests/database.test.js",
     "test:atlas": "node tests/verifyAtlasConnection.js",
     "test:reminders": "node --test tests/warrantyReminder.test.js tests/notificationApi.test.js",

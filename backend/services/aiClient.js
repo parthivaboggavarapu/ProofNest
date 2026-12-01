@@ -45,15 +45,18 @@ class AiServiceClient {
     }
   }
 
-  _buildHeaders(extra = {}) {
+  _buildHeaders(extra = {}, userOpenRouterKey = null) {
     const headers = { ...extra };
     if (this.apiKey) {
       headers["X-API-Key"] = this.apiKey;
     }
+    if (userOpenRouterKey) {
+      headers["X-User-OpenRouter-Key"] = userOpenRouterKey;
+    }
     return headers;
   }
 
-  async _request(path, options = {}) {
+  async _request(path, options = {}, userOpenRouterKey = null) {
     this._assertConfigured();
 
     const url = `${this.baseUrl}${path}`;
@@ -63,7 +66,7 @@ class AiServiceClient {
     try {
       const response = await this.fetchImpl(url, {
         ...options,
-        headers: this._buildHeaders(options.headers || {}),
+        headers: this._buildHeaders(options.headers || {}, userOpenRouterKey),
         signal: controller.signal,
       });
 
@@ -122,7 +125,7 @@ class AiServiceClient {
     }
   }
 
-  async extractDocument({ buffer, filename, mimeType, documentType }) {
+  async extractDocument({ buffer, filename, mimeType, documentType, userOpenRouterKey }) {
     const form = new FormData();
     const blob = new Blob([buffer], {
       type: mimeType || "application/octet-stream",
@@ -132,30 +135,42 @@ class AiServiceClient {
       form.append("document_type", documentType);
     }
 
-    return this._request("/ai/extract", {
-      method: "POST",
-      body: form,
-    });
+    return this._request(
+      "/ai/extract",
+      {
+        method: "POST",
+        body: form,
+      },
+      userOpenRouterKey
+    );
   }
 
-  async classifyDocument({ buffer, filename, mimeType, text }) {
+  async classifyDocument({ buffer, filename, mimeType, text, userOpenRouterKey }) {
     if (buffer) {
       const form = new FormData();
       const blob = new Blob([buffer], {
         type: mimeType || "application/octet-stream",
       });
       form.append("file", blob, filename || "document");
-      return this._request("/ai/classify", {
-        method: "POST",
-        body: form,
-      });
+      return this._request(
+        "/ai/classify",
+        {
+          method: "POST",
+          body: form,
+        },
+        userOpenRouterKey
+      );
     }
 
-    return this._request("/ai/classify", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text }),
-    });
+    return this._request(
+      "/ai/classify",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text }),
+      },
+      userOpenRouterKey
+    );
   }
 
   async validateData({ documentType, data }) {
@@ -169,33 +184,45 @@ class AiServiceClient {
     });
   }
 
-  async chat({ message, documentContext, history, conversationId }) {
-    return this._request("/ai/chat", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        message,
-        document_context: documentContext || null,
-        history: history || [],
-        conversation_id: conversationId || null,
-      }),
-    });
+  async chat({ message, documentContext, history, conversationId, userOpenRouterKey }) {
+    return this._request(
+      "/ai/chat",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          message,
+          document_context: documentContext || null,
+          history: history || [],
+          conversation_id: conversationId || null,
+        }),
+      },
+      userOpenRouterKey
+    );
   }
 
-  async generateEmbeddings({ texts }) {
-    return this._request("/ai/embeddings", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ texts }),
-    });
+  async generateEmbeddings({ texts, userOpenRouterKey }) {
+    return this._request(
+      "/ai/embeddings",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ texts }),
+      },
+      userOpenRouterKey
+    );
   }
 
-  async searchSimilar({ query, documents, topK = 5 }) {
-    return this._request("/ai/similarity", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ query, documents, top_k: topK }),
-    });
+  async searchSimilar({ query, documents, topK = 5, userOpenRouterKey }) {
+    return this._request(
+      "/ai/similarity",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ query, documents, top_k: topK }),
+      },
+      userOpenRouterKey
+    );
   }
 }
 

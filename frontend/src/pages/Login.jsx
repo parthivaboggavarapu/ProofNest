@@ -1,9 +1,11 @@
 
 import { useState } from 'react'
 import { ShieldCheck, Eye, EyeOff, Mail, Lock } from 'lucide-react'
+import { authApi } from '../api/client'
 
-function Login({ onNavigate }) {
+function Login({ onNavigate, onAuthSuccess }) {
   const [showPassword, setShowPassword] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
 
   const [formData, setFormData] = useState({
     email: '',
@@ -19,16 +21,32 @@ function Login({ onNavigate }) {
     })
   }
 
-  function handleSubmit(e) {
+  async function handleSubmit(e) {
     e.preventDefault()
+    if (submitting) return
 
     if (!formData.email || !formData.password) {
       setMessage('Please fill in all fields.')
       return
     }
 
-    // Navigate to Dashboard after demo login
-    onNavigate('dashboard')
+    setSubmitting(true)
+    setMessage('')
+    try {
+      const data = await authApi.login({
+        email: formData.email.trim(),
+        password: formData.password,
+      })
+      if (onAuthSuccess) {
+        onAuthSuccess(data.user)
+      } else {
+        onNavigate('dashboard')
+      }
+    } catch (err) {
+      setMessage(err.message || 'Unable to log in. Please try again.')
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   return (
@@ -115,9 +133,10 @@ function Login({ onNavigate }) {
           {/* SUBMIT */}
           <button
             type="submit"
-            className="w-full rounded-xl bg-emerald-900 py-3.5 font-bold text-white transition hover:bg-emerald-700"
+            disabled={submitting}
+            className="w-full rounded-xl bg-emerald-900 py-3.5 font-bold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
           >
-            Log In
+            {submitting ? 'Logging in...' : 'Log In'}
           </button>
 
         </form>

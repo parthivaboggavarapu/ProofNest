@@ -161,7 +161,15 @@ Navigate to **Settings** > **Secrets and variables** > **Actions** and add:
 - Free services spin down after **15 minutes of inactivity**. The first request after sleep incurs a cold-start delay (typically 30–60 seconds).
 - Render Free has **ephemeral local disk**; all uploaded user documents are stored durably in **MongoDB GridFS** (`documents` bucket in the `proofnest` database).
 
-### 7.2 Node.js Backend Web Service
+### 7.2 Frontend Static Site
+- **Root Directory:** `frontend`
+- **Build Command:** `npm ci && npm run build`
+- **Publish Directory:** `dist`
+- **Environment Variables:**
+  - `VITE_API_BASE_URL`: `https://your-backend-service.onrender.com`
+  - `VITE_APP_NAME`: `ProofNest`
+
+### 7.3 Node.js Backend Web Service
 - **Root Directory:** `backend`
 - **Runtime:** Node.js 22
 - **Build Command:** `npm ci`
@@ -182,8 +190,9 @@ Navigate to **Settings** > **Secrets and variables** > **Actions** and add:
 | `AI_SERVICE_URL` | Yes (for AI features) | `https://your-ai-service.onrender.com` |
 | `AI_SERVICE_API_KEY` | Yes (for AI features) | Shared secret matching `ai-service` |
 | `AI_SERVICE_TIMEOUT_MS` | No | `30000` (default) |
+| `USER_AI_KEY_ENCRYPTION_KEY` | Yes | 64-char hex key (32 bytes) for AES-256-GCM BYOK encryption. **Warning:** losing this key prevents decrypting saved user OpenRouter keys. |
 
-### 7.3 Python AI / OCR Web Service
+### 7.4 Python AI / OCR Web Service
 - **Root Directory:** `ai-service`
 - **Runtime:** Docker (`ai-service/Dockerfile`, includes `tesseract-ocr` and runs 1 Uvicorn worker)
 - **Health Check Path:** `/health`
@@ -196,8 +205,7 @@ Navigate to **Settings** > **Secrets and variables** > **Actions** and add:
 | `PORT` | Yes (Render sets automatically) | `8000` |
 | `HOST` | No | `0.0.0.0` |
 | `AI_SERVICE_API_KEY` | Yes | Shared secret matching `backend` (`X-API-Key`) |
-| `OPENROUTER_API_KEY` | No | Optional; OCR and deterministic extraction work without it |
-| `OPENROUTER_MODEL` | No | `nvidia/nemotron-3.5-super-vl:free` |
+| `OPENROUTER_MODEL` | No | `nvidia/nemotron-3.5-super-vl:free` (BYOK: user keys are forwarded per-request via `X-User-OpenRouter-Key`) |
 | `OPENROUTER_BASE_URL` | No | `https://openrouter.ai/api/v1` |
 | `OPENROUTER_TIMEOUT_SECONDS` | No | `30.0` |
 | `OPENROUTER_MAX_RETRIES` | No | `3` |

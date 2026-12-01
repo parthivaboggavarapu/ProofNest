@@ -374,9 +374,10 @@ class ExtractionService:
     def extract_document_entities(
         self,
         doc_type: DocumentTypeEnum,
-        text: str
+        text: str,
+        user_api_key: Optional[str] = None,
     ) -> Dict[str, Any]:
-        """Runs model extraction or fallback rule-based extraction for the given document text."""
+        """Runs model extraction (when user API key is provided) or heuristic extraction."""
         sanitized = sanitize_untrusted_text(text)
         warnings: List[str] = []
 
@@ -388,12 +389,13 @@ class ExtractionService:
                 "warnings": ["Document text is empty."]
             }
 
-        # If OpenRouter is configured, attempt LLM extraction
-        if openrouter_service.is_configured():
+        # If user-scoped OpenRouter API key is provided, attempt LLM extraction
+        if openrouter_service.is_valid_api_key(user_api_key):
             prompt = self._build_extraction_prompt(doc_type, sanitized)
             res = openrouter_service.generate_chat_completion(
                 messages=[{"role": "user", "content": prompt}],
-                temperature=0.0
+                temperature=0.0,
+                api_key=user_api_key,
             )
 
             if res.get("success"):
@@ -427,7 +429,8 @@ class ExtractionService:
         self,
         file_bytes: bytes,
         filename: str,
-        provided_doc_type: Optional[DocumentTypeEnum] = None
+        provided_doc_type: Optional[DocumentTypeEnum] = None,
+        user_api_key: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
         Full ingestion pipeline:
@@ -587,7 +590,11 @@ class ExtractionService:
             all_warnings.extend(cls_res["warnings"])
 
         # 4. Extract Entities & Additional Content
-        ext_res = self.extract_document_entities(doc_type, extracted_text)
+        ext_res = self.extract_document_entities(
+            doc_type,
+            extracted_text,
+            user_api_key=user_api_key,
+        )
         all_warnings.extend(ext_res["warnings"])
         raw_entities = ext_res["extracted"]
         additional_data = ext_res.get("additional", {})

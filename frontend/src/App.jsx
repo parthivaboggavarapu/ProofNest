@@ -1,5 +1,5 @@
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   ShieldCheck,
   Package,
@@ -16,6 +16,7 @@ import {
   Sun,
 } from 'lucide-react'
 
+import { authApi } from './api/client'
 import Login from './pages/Login'
 import Signup from './pages/Signup'
 import Dashboard from './pages/Dashboard'
@@ -23,6 +24,8 @@ import './App.css'
 
 function App() {
   const [menuOpen, setMenuOpen] = useState(false)
+  const [user, setUser] = useState(null)
+  const [authChecked, setAuthChecked] = useState(false)
 
   // Remember the last visited page
   const [currentPage, setCurrentPage] = useState(
@@ -38,6 +41,47 @@ function App() {
   const handleNavigate = (page) => {
     localStorage.setItem('proofnest_currentPage', page)
     setCurrentPage(page)
+  }
+
+  useEffect(() => {
+    let cancelled = false
+    authApi
+      .me()
+      .then((data) => {
+        if (cancelled) return
+        if (data && data.user) {
+          setUser(data.user)
+        }
+      })
+      .catch(() => {
+        if (cancelled) return
+        setUser(null)
+        if (currentPage === 'dashboard') {
+          handleNavigate('login')
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setAuthChecked(true)
+      })
+    return () => {
+      cancelled = true
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  const handleAuthSuccess = (authenticatedUser) => {
+    setUser(authenticatedUser)
+    handleNavigate('dashboard')
+  }
+
+  const handleLogout = async () => {
+    try {
+      await authApi.logout()
+    } catch {
+      // Clear local session state even if network fails
+    }
+    setUser(null)
+    handleNavigate('login')
   }
 
   // Switch between Light and Dark themes
@@ -88,6 +132,7 @@ function App() {
     return (
       <Login
         onNavigate={handleNavigate}
+        onAuthSuccess={handleAuthSuccess}
         {...themeProps}
       />
     )
@@ -97,15 +142,34 @@ function App() {
     return (
       <Signup
         onNavigate={handleNavigate}
+        onAuthSuccess={handleAuthSuccess}
         {...themeProps}
       />
     )
   }
 
   if (currentPage === 'dashboard') {
+    if (!authChecked) {
+      return (
+        <div className="flex min-h-screen items-center justify-center bg-slate-50 text-slate-600">
+          Loading your ProofNest workspace...
+        </div>
+      )
+    }
+    if (!user) {
+      return (
+        <Login
+          onNavigate={handleNavigate}
+          onAuthSuccess={handleAuthSuccess}
+          {...themeProps}
+        />
+      )
+    }
     return (
       <Dashboard
+        user={user}
         onNavigate={handleNavigate}
+        onLogout={handleLogout}
         {...themeProps}
       />
     )

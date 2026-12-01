@@ -1,10 +1,12 @@
 
 import { useState } from 'react'
 import { ShieldCheck, Eye, EyeOff, User, Mail, Lock } from 'lucide-react'
+import { authApi } from '../api/client'
 
-function Signup({ onNavigate }) {
+function Signup({ onNavigate, onAuthSuccess }) {
   const [showPassword, setShowPassword] = useState(false)
   const [showConfirmPassword, setShowConfirmPassword] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
 
   const [formData, setFormData] = useState({
     name: '',
@@ -22,8 +24,9 @@ function Signup({ onNavigate }) {
     })
   }
 
-  function handleSubmit(e) {
+  async function handleSubmit(e) {
     e.preventDefault()
+    if (submitting) return
 
     if (!formData.name || !formData.email || !formData.password || !formData.confirmPassword) {
       setMessage('Please fill in all fields.')
@@ -40,8 +43,28 @@ function Signup({ onNavigate }) {
       return
     }
 
-    // Navigate to Dashboard after demo signup
-    onNavigate('dashboard')
+    setSubmitting(true)
+    setMessage('')
+    try {
+      await authApi.register({
+        name: formData.name.trim(),
+        email: formData.email.trim(),
+        password: formData.password,
+      })
+      const loginData = await authApi.login({
+        email: formData.email.trim(),
+        password: formData.password,
+      })
+      if (onAuthSuccess) {
+        onAuthSuccess(loginData.user)
+      } else {
+        onNavigate('dashboard')
+      }
+    } catch (err) {
+      setMessage(err.message || 'Unable to create account. Please try again.')
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   return (
@@ -179,9 +202,10 @@ function Signup({ onNavigate }) {
           {/* SUBMIT */}
           <button
             type="submit"
-            className="w-full rounded-xl bg-emerald-900 py-3.5 font-bold text-white transition hover:bg-emerald-700"
+            disabled={submitting}
+            className="w-full rounded-xl bg-emerald-900 py-3.5 font-bold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
           >
-            Create Account
+            {submitting ? 'Creating Account...' : 'Create Account'}
           </button>
 
         </form>

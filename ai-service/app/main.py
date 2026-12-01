@@ -135,6 +135,7 @@ async def health_check():
 async def extract_document(
     file: UploadFile = File(..., description="Document PDF or image file"),
     document_type: Optional[str] = Form(None, description="Optional override category"),
+    x_user_openrouter_key: Optional[str] = Header(None, alias="X-User-OpenRouter-Key"),
     _: bool = Depends(verify_api_key)
 ):
     """
@@ -155,7 +156,8 @@ async def extract_document(
         result = extraction_service.process_file_pipeline(
             file_bytes=content,
             filename=filename,
-            provided_doc_type=doc_type_enum
+            provided_doc_type=doc_type_enum,
+            user_api_key=x_user_openrouter_key
         )
         return BaseAiResponse(**result)
     finally:
@@ -167,6 +169,7 @@ async def classify_document(
     request: Request,
     file: Optional[UploadFile] = File(None),
     text: Optional[str] = Form(None),
+    x_user_openrouter_key: Optional[str] = Header(None, alias="X-User-OpenRouter-Key"),
     _: bool = Depends(verify_api_key)
 ):
     """
@@ -192,7 +195,9 @@ async def classify_document(
         try:
             content = await file.read()
             filename = sanitize_filename(file.filename or "uploaded_file")
-            res = extraction_service.process_file_pipeline(content, filename)
+            res = extraction_service.process_file_pipeline(
+                content, filename, user_api_key=x_user_openrouter_key
+            )
             return ClassificationResponse(
                 success=res["success"],
                 document_type=res["document_type"],
@@ -251,6 +256,7 @@ async def validate_extracted_data(
 @app.post("/ai/embeddings", response_model=EmbeddingResponse, tags=["Embeddings"])
 async def generate_embeddings(
     payload: EmbeddingRequest,
+    x_user_openrouter_key: Optional[str] = Header(None, alias="X-User-OpenRouter-Key"),
     _: bool = Depends(verify_api_key)
 ):
     """
@@ -258,7 +264,7 @@ async def generate_embeddings(
     Returns 503 when embeddings are disabled or unconfigured.
     """
     try:
-        res = embedding_service.embed_texts(payload.texts)
+        res = embedding_service.embed_texts(payload.texts, user_api_key=x_user_openrouter_key)
         return EmbeddingResponse(
             success=True,
             model=res["model"],
@@ -281,6 +287,7 @@ async def generate_embeddings(
 @app.post("/ai/similarity", response_model=SimilaritySearchResponse, tags=["Embeddings"])
 async def semantic_search(
     payload: SimilaritySearchRequest,
+    x_user_openrouter_key: Optional[str] = Header(None, alias="X-User-OpenRouter-Key"),
     _: bool = Depends(verify_api_key)
 ):
     """Ranks candidate documents against a search query using cosine similarity."""
@@ -288,7 +295,8 @@ async def semantic_search(
         results = embedding_service.search_similar_documents(
             query=payload.query,
             documents=payload.documents,
-            top_k=payload.top_k or 5
+            top_k=payload.top_k or 5,
+            user_api_key=x_user_openrouter_key
         )
         return SimilaritySearchResponse(
             success=True,
@@ -310,19 +318,21 @@ async def semantic_search(
 @app.post("/ai/chat", response_model=ChatResponse, tags=["Conversational AI"])
 async def chat_with_assistant(
     payload: ChatRequest,
+    x_user_openrouter_key: Optional[str] = Header(None, alias="X-User-OpenRouter-Key"),
     _: bool = Depends(verify_api_key)
 ):
     """
     Conversational AI assistant endpoint.
-    Answers general user queries or grounded document questions using extracted context.
-    Strictly follows zero-speculation rules and provides transparent citations.
+    Answers general user queries or grounded document questions using extracted context
+    and the authenticated user's request-scoped OpenRouter API key.
     """
     history_dicts = [{"role": h.role, "content": h.content} for h in payload.history] if payload.history else []
     res = chat_service.process_chat(
         message=payload.message,
         document_context=payload.document_context,
         history=history_dicts,
-        conversation_id=payload.conversation_id
+        conversation_id=payload.conversation_id,
+        user_api_key=x_user_openrouter_key
     )
     if not res.get("success") and res.get("errors"):
         raise HTTPException(

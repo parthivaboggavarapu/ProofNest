@@ -15,6 +15,7 @@ const createProductRoutes = require("./routes/productRoutes");
 const createDocumentRoutes = require("./routes/documentRoutes");
 const createRepairRoutes = require("./routes/repairRoutes");
 const createAiRoutes = require("./routes/aiRoutes");
+const createAiCredentialRoutes = require("./routes/aiCredentialRoutes");
 const {
   createCsrfOriginGuard,
   isTrustedOrigin,
@@ -142,12 +143,23 @@ const createApp = (config = loadEnv(), dependencies = {}) => {
   );
 
   app.use(
+    "/api/ai/credentials",
+    createAiCredentialRoutes({
+      UserModel: dependencies.UserModel,
+      CredentialModel: dependencies.CredentialModel,
+      encryptionKey: config.USER_AI_KEY_ENCRYPTION_KEY,
+      fetchImpl: dependencies.fetchImpl,
+    })
+  );
+
+  app.use(
     "/api/ai",
     createAiRoutes({
       config,
       UserModel: dependencies.UserModel,
       DocumentModel: dependencies.DocumentModel,
       ProductModel: dependencies.ProductModel,
+      CredentialModel: dependencies.CredentialModel,
       storage: dependencies.storage,
       aiClient: dependencies.aiClient,
     })

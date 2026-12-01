@@ -4,13 +4,15 @@ import {
   Package,
   Plus,
   Search,
-  FileText,
   Upload,
   X,
   CalendarDays,
   ShieldCheck,
   Sparkles,
+  Trash2,
+  Download,
 } from 'lucide-react'
+import { documentsApi } from '../api/client'
 
 // PRODUCT NAME BASED BRAND AND CATEGORY SUGGESTIONS
 const productRules = [
@@ -107,12 +109,19 @@ function getProductSuggestions(productName) {
   return { brands: [], category: '' }
 }
 
-function MyProducts({ products, onAddProduct }) {
+function MyProducts({
+  products,
+  documents = [],
+  onAddProduct,
+  onDeleteProduct,
+  onDeleteDocument,
+}) {
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState('All')
   const [showForm, setShowForm] = useState(false)
   const [mode, setMode] = useState('manual')
   const [invoice, setInvoice] = useState(null)
+  const [submitting, setSubmitting] = useState(false)
 
   const [formData, setFormData] = useState({
     name: '',
@@ -162,8 +171,9 @@ function MyProducts({ products, onAddProduct }) {
     })
   }, [products, search, filter])
 
-  function handleSubmit(e) {
+  async function handleSubmit(e) {
     e.preventDefault()
+    if (submitting) return
 
     if (mode === 'invoice' && !invoice) {
       alert('Please upload your invoice first.')
@@ -235,24 +245,29 @@ function MyProducts({ products, onAddProduct }) {
       invoiceName: invoice?.name || '',
     }
 
-    onAddProduct(newProduct)
-
-    setFormData({
-      name: '',
-      brand: '',
-      brandCustom: '',
-      category: '',
-      categoryCustom: '',
-      productType: '',
-      typeCustom: '',
-      purchaseDate: '',
-      warranty: '',
-      warrantyCustom: '',
-    })
-
-    setInvoice(null)
-    setMode('manual')
-    setShowForm(false)
+    setSubmitting(true)
+    try {
+      await onAddProduct(newProduct, invoice)
+      setFormData({
+        name: '',
+        brand: '',
+        brandCustom: '',
+        category: '',
+        categoryCustom: '',
+        productType: '',
+        typeCustom: '',
+        purchaseDate: '',
+        warranty: '',
+        warrantyCustom: '',
+      })
+      setInvoice(null)
+      setMode('manual')
+      setShowForm(false)
+    } catch (err) {
+      alert(err.message || 'Unable to save product.')
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   function renderDropdown(
@@ -403,9 +418,21 @@ function MyProducts({ products, onAddProduct }) {
                 </span>
               </div>
 
-              <h3 className="mt-5 text-lg font-bold text-slate-900">
-                {product.name}
-              </h3>
+              <div className="mt-5 flex items-start justify-between gap-2">
+                <h3 className="text-lg font-bold text-slate-900">
+                  {product.name}
+                </h3>
+                {onDeleteProduct && product._id && (
+                  <button
+                    type="button"
+                    onClick={() => onDeleteProduct(product._id)}
+                    className="rounded-lg p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600"
+                    aria-label="Delete product"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                )}
+              </div>
 
               <p className="mt-1 text-sm text-slate-500">
                 {product.brand || 'Brand not added'} · {product.category}
@@ -430,12 +457,36 @@ function MyProducts({ products, onAddProduct }) {
                     : 'Warranty details not added'}
                 </div>
 
-                {product.invoiceName && (
-                  <div className="flex items-center gap-2 text-sm text-slate-600">
-                    <FileText className="h-4 w-4 text-emerald-700" />
-                    Invoice attached
-                  </div>
-                )}
+                {documents
+                  .filter(
+                    (d) =>
+                      d.product &&
+                      (d.product === product._id || d.product._id === product._id)
+                  )
+                  .map((doc) => (
+                    <div
+                      key={doc._id}
+                      className="flex items-center justify-between gap-2 text-xs text-slate-600"
+                    >
+                      <a
+                        href={documentsApi.downloadUrl(doc._id)}
+                        className="inline-flex items-center gap-1.5 font-semibold text-emerald-800 hover:underline"
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                        {doc.fileName || doc.title}
+                      </a>
+                      {onDeleteDocument && (
+                        <button
+                          type="button"
+                          onClick={() => onDeleteDocument(doc._id)}
+                          className="text-slate-400 hover:text-red-600"
+                          aria-label="Delete document"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  ))}
               </div>
             </div>
           ))}

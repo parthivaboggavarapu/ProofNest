@@ -13,24 +13,29 @@ class OpenRouterService:
     """Client for OpenRouter API completions and structured document extraction."""
 
     def __init__(self):
-        self.api_key = settings.OPENROUTER_API_KEY
         self.model = settings.OPENROUTER_MODEL
         self.base_url = settings.OPENROUTER_BASE_URL.rstrip("/")
         self.timeout = settings.OPENROUTER_TIMEOUT_SECONDS
         self.max_retries = settings.OPENROUTER_MAX_RETRIES
 
-    def is_configured(self) -> bool:
-        """Checks if a valid, non-placeholder API key is configured."""
-        if not self.api_key:
+    @staticmethod
+    def is_valid_api_key(api_key: Optional[str]) -> bool:
+        """Checks if a request-scoped API key is a non-placeholder key."""
+        if not api_key or not isinstance(api_key, str):
             return False
-        clean = self.api_key.strip()
+        clean = api_key.strip()
         if clean.startswith("your_") or "placeholder" in clean.lower() or len(clean) < 15:
             return False
         return True
 
-    def _get_headers(self) -> Dict[str, str]:
+    def is_configured(self, api_key: Optional[str] = None) -> bool:
+        """Checks if a request-scoped user API key is valid. Never falls back to a shared key."""
+        return self.is_valid_api_key(api_key)
+
+    @staticmethod
+    def _get_headers(api_key: str) -> Dict[str, str]:
         return {
-            "Authorization": f"Bearer {self.api_key}",
+            "Authorization": f"Bearer {api_key.strip()}",
             "HTTP-Referer": "https://proofnest.app",
             "X-Title": "ProofNest AI Service",
             "Content-Type": "application/json"
@@ -41,20 +46,21 @@ class OpenRouterService:
         messages: List[Dict[str, Any]],
         temperature: float = 0.1,
         max_tokens: int = 1200,
-        response_format: Optional[Dict[str, str]] = None
+        response_format: Optional[Dict[str, str]] = None,
+        api_key: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
-        Calls OpenRouter chat completions with controlled exponential retry logic.
-        Catches 429 (rate limit), 402 (payment), 404 (model unavailable), and timeouts.
+        Calls OpenRouter chat completions with controlled exponential retry logic
+        using an explicit request-scoped api_key (concurrency-safe, no shared fallback).
         """
-        if not self.is_configured():
+        if not self.is_valid_api_key(api_key):
             return {
                 "success": False,
                 "content": None,
-                "error": "OpenRouter API key is not configured or uses a placeholder."
+                "error": "User OpenRouter API key is not configured."
             }
 
-        headers = self._get_headers()
+        headers = self._get_headers(api_key)
         payload: Dict[str, Any] = {
             "model": self.model,
             "messages": messages,

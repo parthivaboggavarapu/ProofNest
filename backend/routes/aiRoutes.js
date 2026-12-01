@@ -4,7 +4,7 @@ const { createAiController } = require("../controllers/aiController");
 const { createRequireAuth } = require("../middleware/auth");
 const { singleFileUpload } = require("../middleware/upload");
 const { AiServiceClient } = require("../services/aiClient");
-const { User, Document, Product } = require("../models");
+const { User, Document, Product, UserAiCredential } = require("../models");
 const gridfsService = require("../services/gridfsService");
 
 const createAiRoutes = ({
@@ -12,6 +12,7 @@ const createAiRoutes = ({
   UserModel = User,
   DocumentModel = Document,
   ProductModel = Product,
+  CredentialModel = UserAiCredential,
   storage = gridfsService,
   aiClient,
 } = {}) => {
@@ -29,6 +30,8 @@ const createAiRoutes = ({
     aiClient: client,
     DocumentModel,
     ProductModel,
+    CredentialModel,
+    encryptionKey: config && config.USER_AI_KEY_ENCRYPTION_KEY,
     storage,
   });
 

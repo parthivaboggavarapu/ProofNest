@@ -50,7 +50,8 @@ def test_heuristic_bill_extraction():
 def test_mocked_llm_invoice_extraction(mock_openrouter_invoice):
     res = extraction_service.extract_document_entities(
         DocumentTypeEnum.INVOICE,
-        "Acme Store invoice for UltraBook Pro 15"
+        "Acme Store invoice for UltraBook Pro 15",
+        user_api_key="sk-or-v1-test-user-key-123456"
     )
     extracted = res["extracted"]
     assert extracted["merchant"] == "Acme Electronics"

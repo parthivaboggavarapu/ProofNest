@@ -108,3 +108,41 @@ def test_api_key_fail_closed_in_production_without_key(client, monkeypatch):
 
     res = client.post("/ai/classify", json={"text": "Invoice #123"})
     assert res.status_code == 503
+
+
+def test_byok_request_scoped_isolation_concurrent_users(client, monkeypatch):
+    import asyncio
+    from concurrent.futures import ThreadPoolExecutor
+    from app.services.openrouter_service import openrouter_service
+
+    seen_keys = []
+
+    def fake_completion(messages, temperature=0.1, max_tokens=1200, response_format=None, api_key=None):
+        seen_keys.append(api_key)
+        return {
+            "success": True,
+            "content": f"Reply using key suffix {api_key[-4:]}",
+            "error": None,
+        }
+
+    monkeypatch.setattr(openrouter_service, "generate_chat_completion", fake_completion)
+
+    def send_chat(user_key, msg):
+        return client.post(
+            "/ai/chat",
+            json={"message": msg},
+            headers={"X-User-OpenRouter-Key": user_key},
+        )
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        f1 = pool.submit(send_chat, "sk-or-v1-userA-secret-1111", "Hello A")
+        f2 = pool.submit(send_chat, "sk-or-v1-userB-secret-2222", "Hello B")
+        r1 = f1.result()
+        r2 = f2.result()
+
+    assert r1.status_code == 200
+    assert r2.status_code == 200
+    assert "1111" in r1.json()["reply"]
+    assert "2222" in r2.json()["reply"]
+    assert "sk-or-v1-userA-secret-1111" in seen_keys
+    assert "sk-or-v1-userB-secret-2222" in seen_keys

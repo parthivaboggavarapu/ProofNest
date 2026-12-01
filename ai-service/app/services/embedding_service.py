@@ -46,12 +46,14 @@ class EmbeddingService:
 
         return expected_dim
 
-    def generate_openrouter_embeddings(self, texts: List[str]) -> Dict[str, Any]:
-        """Calls OpenRouter embeddings endpoint and validates returned dimensions and values."""
-        api_key = settings.EMBEDDING_API_KEY or settings.OPENROUTER_API_KEY
+    def generate_openrouter_embeddings(
+        self, texts: List[str], user_api_key: Optional[str] = None
+    ) -> Dict[str, Any]:
+        """Calls OpenRouter embeddings endpoint using request-scoped user key and validates output."""
+        api_key = (user_api_key or settings.EMBEDDING_API_KEY or "").strip()
         if not api_key:
             raise EmbeddingUnavailableError(
-                "OpenRouter embeddings require OPENROUTER_API_KEY or EMBEDDING_API_KEY."
+                "OpenRouter embeddings require a user-supplied OpenRouter API key."
             )
 
         model = self.model_name or "baai/bge-large-en-v1.5"
@@ -92,13 +94,15 @@ class EmbeddingService:
         dim = self._validate_vectors(embeddings)
         return {"embeddings": embeddings, "dimensions": dim, "model": model}
 
-    def embed_texts(self, texts: List[str]) -> Dict[str, Any]:
+    def embed_texts(
+        self, texts: List[str], user_api_key: Optional[str] = None
+    ) -> Dict[str, Any]:
         """
         Generates embeddings using the configured genuine provider.
         Raises EmbeddingUnavailableError if embeddings are disabled or unconfigured.
         """
         if not texts:
-            if not self.is_configured():
+            if not self.is_configured() and not user_api_key:
                 raise EmbeddingUnavailableError(
                     "Embeddings are disabled. Configure EMBEDDING_PROVIDER=openrouter and an API key to enable."
                 )
@@ -111,7 +115,7 @@ class EmbeddingService:
             )
 
         if provider == "openrouter":
-            return self.generate_openrouter_embeddings(texts)
+            return self.generate_openrouter_embeddings(texts, user_api_key=user_api_key)
 
         raise EmbeddingUnavailableError(
             f"Embeddings are disabled or unavailable for provider '{provider}'. Configure EMBEDDING_PROVIDER=openrouter and an API key to enable."
@@ -138,14 +142,18 @@ class EmbeddingService:
         return round(max(-1.0, min(1.0, similarity)), 4)
 
     def search_similar_documents(
-        self, query: str, documents: List[str], top_k: int = 5
+        self,
+        query: str,
+        documents: List[str],
+        top_k: int = 5,
+        user_api_key: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
         """Ranks a list of candidate documents against a search query using cosine similarity."""
         if not query or not documents:
             return []
 
         all_texts = [query] + documents
-        emb_res = self.embed_texts(all_texts)
+        emb_res = self.embed_texts(all_texts, user_api_key=user_api_key)
         all_vecs = emb_res["embeddings"]
 
         query_vec = all_vecs[0]

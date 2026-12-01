@@ -5,11 +5,12 @@ const mongoose = require("mongoose");
 const cookieSignature = require("cookie-signature");
 const { Store } = require("express-session");
 const createApp = require("../app");
-const { User, Product, Document, Repair } = require("../models");
+const { User, Product, Document, Repair, UserAiCredential } = require("../models");
 const connectDB = require("../config/db");
 const { disconnectDB } = require("../config/db");
 const { AiServiceClient } = require("../services/aiClient");
 const { validateUploadedFile } = require("../utils/fileValidation");
+const { encryptSecret } = require("../utils/encryption");
 
 class TestSessionStore extends Store {
   constructor() {
@@ -41,6 +42,8 @@ const config = {
   AI_SERVICE_URL: "http://127.0.0.1:8000",
   AI_SERVICE_API_KEY: "test-ai-key",
   AI_SERVICE_TIMEOUT_MS: 5000,
+  USER_AI_KEY_ENCRYPTION_KEY:
+    "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
 };
 
 const buildMultipartBody = ({ fieldName = "file", filename, contentType, buffer, fields = {} }) => {
@@ -231,6 +234,21 @@ test("Backend Product, Document/GridFS, Repair, and AI APIs", async (t) => {
     const aliceCookie = makeCookie(alice._id);
     const bobCookie = makeCookie(bob._id);
 
+    await UserAiCredential.create([
+      {
+        user: alice._id,
+        provider: "openrouter",
+        ...encryptSecret("sk-or-v1-alice-api-test-1111", config.USER_AI_KEY_ENCRYPTION_KEY),
+        lastFour: "1111",
+      },
+      {
+        user: bob._id,
+        provider: "openrouter",
+        ...encryptSecret("sk-or-v1-bob-api-test-2222", config.USER_AI_KEY_ENCRYPTION_KEY),
+        lastFour: "2222",
+      },
+    ]);
+
     // Create product
     const createRes = await request("POST", "/api/products", {
       headers: { Cookie: aliceCookie },
@@ -296,6 +314,21 @@ test("Backend Product, Document/GridFS, Repair, and AI APIs", async (t) => {
     });
     const aliceCookie = makeCookie(alice._id);
     const bobCookie = makeCookie(bob._id);
+
+    await UserAiCredential.create([
+      {
+        user: alice._id,
+        provider: "openrouter",
+        ...encryptSecret("sk-or-v1-alice-api-test-1111", config.USER_AI_KEY_ENCRYPTION_KEY),
+        lastFour: "1111",
+      },
+      {
+        user: bob._id,
+        provider: "openrouter",
+        ...encryptSecret("sk-or-v1-bob-api-test-2222", config.USER_AI_KEY_ENCRYPTION_KEY),
+        lastFour: "2222",
+      },
+    ]);
 
     const product = await Product.create({
       user: alice._id,
@@ -365,6 +398,21 @@ test("Backend Product, Document/GridFS, Repair, and AI APIs", async (t) => {
     const aliceCookie = makeCookie(alice._id);
     const bobCookie = makeCookie(bob._id);
 
+    await UserAiCredential.create([
+      {
+        user: alice._id,
+        provider: "openrouter",
+        ...encryptSecret("sk-or-v1-alice-api-test-1111", config.USER_AI_KEY_ENCRYPTION_KEY),
+        lastFour: "1111",
+      },
+      {
+        user: bob._id,
+        provider: "openrouter",
+        ...encryptSecret("sk-or-v1-bob-api-test-2222", config.USER_AI_KEY_ENCRYPTION_KEY),
+        lastFour: "2222",
+      },
+    ]);
+
     const aliceProduct = await Product.create({
       user: alice._id,
       name: "OLED TV",
@@ -417,6 +465,21 @@ test("Backend Product, Document/GridFS, Repair, and AI APIs", async (t) => {
     const aliceCookie = makeCookie(alice._id);
     const bobCookie = makeCookie(bob._id);
 
+    await UserAiCredential.create([
+      {
+        user: alice._id,
+        provider: "openrouter",
+        ...encryptSecret("sk-or-v1-alice-api-test-1111", config.USER_AI_KEY_ENCRYPTION_KEY),
+        lastFour: "1111",
+      },
+      {
+        user: bob._id,
+        provider: "openrouter",
+        ...encryptSecret("sk-or-v1-bob-api-test-2222", config.USER_AI_KEY_ENCRYPTION_KEY),
+        lastFour: "2222",
+      },
+    ]);
+
     const aliceDoc = await Document.create({
       user: alice._id,
       title: "Alice Secret Invoice",
@@ -462,6 +525,7 @@ test("Backend Product, Document/GridFS, Repair, and AI APIs", async (t) => {
     });
     assert.strictEqual(embRes.status, 503);
 
+    await UserAiCredential.deleteMany({ user: { $in: [alice._id, bob._id] } });
     await Document.deleteOne({ _id: aliceDoc._id });
     await User.deleteMany({ _id: { $in: [alice._id, bob._id] } });
   });

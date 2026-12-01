@@ -9,6 +9,7 @@ const Product = require("./Product");
 const Document = require("./Document");
 const Repair = require("./Repair");
 const Notification = require("./Notification");
+const UserAiCredential = require("./UserAiCredential");
 
 module.exports = {
   User,
@@ -16,5 +17,6 @@ module.exports = {
   Document,
   Repair,
   Notification,
+  UserAiCredential,
 };
 

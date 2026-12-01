@@ -329,7 +329,8 @@ class ChatService:
         message: str,
         document_context: Optional[Dict[str, Any]] = None,
         history: Optional[List[Dict[str, str]]] = None,
-        conversation_id: Optional[str] = None
+        conversation_id: Optional[str] = None,
+        user_api_key: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
         Orchestrates conversational AI:
@@ -350,8 +351,8 @@ class ChatService:
                 "errors": ["Message cannot be empty or whitespace only."]
             }
 
-        # If OpenRouter is configured, attempt live completion
-        if openrouter_service.is_configured():
+        # If request-scoped user OpenRouter key is provided, attempt live completion
+        if openrouter_service.is_valid_api_key(user_api_key):
             system_prompt = (
                 "You are ProofNest AI Assistant. You answer questions strictly grounded in the user's provided document.\n"
                 "RULES:\n"
@@ -376,7 +377,11 @@ class ChatService:
                     messages.append({"role": h.get("role", "user"), "content": h.get("content", "")})
             messages.append({"role": "user", "content": sanitized_msg})
 
-            res = openrouter_service.generate_chat_completion(messages=messages, temperature=0.1)
+            res = openrouter_service.generate_chat_completion(
+                messages=messages,
+                temperature=0.1,
+                api_key=user_api_key,
+            )
             if res.get("success") and res.get("content"):
                 return {
                     "success": True,

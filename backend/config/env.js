@@ -175,6 +175,23 @@ const validateEnv = (source) => {
       ? source.AI_SERVICE_API_KEY.trim()
       : "";
 
+  const rawEncryptionKey =
+    typeof source.USER_AI_KEY_ENCRYPTION_KEY === "string"
+      ? source.USER_AI_KEY_ENCRYPTION_KEY.trim()
+      : "";
+
+  if (rawEncryptionKey !== "" && !/^[0-9a-fA-F]{64}$/.test(rawEncryptionKey)) {
+    errors.push({
+      field: "USER_AI_KEY_ENCRYPTION_KEY",
+      message: "USER_AI_KEY_ENCRYPTION_KEY must be a 64-character hexadecimal string (32 bytes)",
+    });
+  } else if (nodeEnv === "production" && rawEncryptionKey === "") {
+    errors.push({
+      field: "USER_AI_KEY_ENCRYPTION_KEY",
+      message: "USER_AI_KEY_ENCRYPTION_KEY is required in production",
+    });
+  }
+
   if (errors.length > 0) {
     const error = new Error(
       `Invalid environment configuration: ${errors
@@ -197,6 +214,7 @@ const validateEnv = (source) => {
     AI_SERVICE_URL: aiServiceUrl,
     AI_SERVICE_API_KEY: aiServiceApiKey,
     AI_SERVICE_TIMEOUT_MS: aiServiceTimeoutMs,
+    USER_AI_KEY_ENCRYPTION_KEY: rawEncryptionKey,
   });
 };
 
