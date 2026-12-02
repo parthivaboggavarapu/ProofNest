@@ -1,7 +1,9 @@
 """Unified document extraction orchestrator handling text extraction, classification, and field mapping."""
 
+import logging
 import re
 import json
+import time
 from typing import Dict, Any, List, Optional, Tuple
 from app.config import settings
 from app.schemas.document import DocumentTypeEnum
@@ -11,6 +13,8 @@ from app.services.classifier_service import classifier_service
 from app.services.openrouter_service import openrouter_service
 from app.services.warranty_service import warranty_service
 from app.utils.security import validate_file_content, sanitize_untrusted_text
+
+logger = logging.getLogger("proofnest-extraction-service")
 
 
 class ExtractionService:
@@ -198,6 +202,161 @@ class ExtractionService:
                     confidences[k] = 0.80
         return confidences
 
+    _RECEIPT_EXCLUDE_RE = re.compile(
+        r"\b(?:"
+        r"total|sub[\s\-]*total|grand\s+total|net\s+amount|amount\s+due|amount\s+paid|"
+        r"total\s+amount|balance|change\s+due|cash|card|visa|mastercard|upi|tender|"
+        r"round\s*off|rounding|discount|savings|"
+        r"tax|gst|cgst|sgst|igst|vat|cess|service\s+charge|delivery|shipping|handling|tip|gratuity|"
+        r"receipt|invoice|bill\s+no|order\s+no|txn|transaction|ref\s+no|"
+        r"date|time|cashier|operator|server|register|terminal|"
+        r"gstin|pan\s*no|tin|fssai|phone|mobile|cell|tel|fax|email|www\.|http|"
+        r"address|road|street|floor|plot|avenue|pin\s*code|zip|"
+        r"thank\s+you|visit\s+again|welcome|terms|conditions|e&oe|"
+        r"qty|quantity|unit\s+price|particulars|description|s\.no|sl\.no"
+        r")\b",
+        re.IGNORECASE,
+    )
+
+    @classmethod
+    def _extract_receipt_items(
+        cls, text: str, merchant: Optional[str] = None
+    ) -> Optional[List[Dict[str, Any]]]:
+        """
+        Deterministically extracts purchased item names and prices from receipt OCR text.
+        Excludes merchant names, addresses, tax lines, subtotals, totals, and metadata.
+        Returns None when no item can be confidently identified.
+        """
+        if not text or not text.strip():
+            return None
+
+        merchant_norm = merchant.strip().lower() if isinstance(merchant, str) and merchant.strip() else ""
+        items: List[Dict[str, Any]] = []
+        seen_names = set()
+
+        for raw_line in text.splitlines():
+            line = raw_line.strip()
+            if not line or len(line) < 3:
+                continue
+
+            # Explicit "Item: <name>" pattern (commonly seen in structured/synthetic receipts)
+            explicit_item = re.match(
+                r"^(?:item|product)\s*[:\-]\s*(.+)$", line, re.IGNORECASE
+            )
+            if explicit_item:
+                candidate_raw = explicit_item.group(1).strip()
+                price_m = re.search(
+                    r"(?:[$₹€£]|Rs\.?|INR|USD)?\s*(\d{1,7}(?:,\d{3})*(?:\.\d{1,2})?)\s*(?:/-)?$",
+                    candidate_raw,
+                    re.IGNORECASE,
+                )
+                item_name = candidate_raw
+                item_price: Optional[float] = None
+                if price_m and price_m.start() > 0:
+                    prefix = candidate_raw[: price_m.start()].strip(" -:\t|_~•·")
+                    if len(prefix) >= 2 and re.search(r"[a-zA-Z]", prefix):
+                        item_name = prefix
+                        try:
+                            item_price = float(price_m.group(1).replace(",", ""))
+                        except ValueError:
+                            item_price = None
+
+                if (
+                    len(item_name) >= 2
+                    and re.search(r"[a-zA-Z]", item_name)
+                    and not cls._RECEIPT_EXCLUDE_RE.search(item_name)
+                    and (not merchant_norm or item_name.lower() != merchant_norm)
+                ):
+                    key = item_name.lower()
+                    if key not in seen_names:
+                        seen_names.add(key)
+                        items.append({"item_name": item_name, "price": item_price})
+                continue
+
+            if cls._RECEIPT_EXCLUDE_RE.search(line):
+                continue
+
+            if merchant_norm and (
+                line.lower() == merchant_norm or merchant_norm in line.lower()
+            ):
+                continue
+
+            # Standard receipt item line: "<item description> <price>"
+            m_line = re.match(
+                r"^(?:\d+\s*[xX*]\s+)?(.+?)\s+(?:[$₹€£]|Rs\.?|INR|USD)?\s*(\d{1,6}(?:,\d{3})*(?:\.\d{1,2})?)\s*(?:/-|USD|INR|EUR|GBP)?$",
+                line,
+                re.IGNORECASE,
+            )
+            if not m_line:
+                continue
+
+            item_name = m_line.group(1).strip(" -:\t|_~•·")
+            price_str = m_line.group(2).replace(",", "")
+
+            if len(item_name) < 2 or not re.search(r"[a-zA-Z]{2,}", item_name):
+                continue
+            if cls._RECEIPT_EXCLUDE_RE.search(item_name):
+                continue
+            if merchant_norm and item_name.lower() == merchant_norm:
+                continue
+            # Avoid date-like prefixes such as "2024-06-10"
+            if re.match(r"^\d{2,4}[/-]\d{1,2}[/-]\d{1,4}$", item_name):
+                continue
+
+            try:
+                price_val = float(price_str)
+            except ValueError:
+                continue
+
+            if price_val < 0 or price_val > 1000000:
+                continue
+
+            key = item_name.lower()
+            if key not in seen_names:
+                seen_names.add(key)
+                items.append({"item_name": item_name, "price": price_val})
+                if len(items) >= 50:
+                    break
+
+        return items if items else None
+
+    @staticmethod
+    def _extract_receipt_total_amount(text: str) -> Optional[float]:
+        """
+        Extracts the receipt-level grand total / amount paid, strictly ignoring
+        individual item prices, subtotals, and tax lines.
+        """
+        if not text or not text.strip():
+            return None
+
+        amt_re = re.compile(
+            r"(?:[$₹€£]|Rs\.?|INR|USD)?\s*(\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)",
+            re.IGNORECASE,
+        )
+        priority_1_re = re.compile(
+            r"\b(?:grand\s+total|net\s+amount|amount\s+paid|amount\s+due|total\s+amount\s+collected|total\s+amount|final\s+total)\b",
+            re.IGNORECASE,
+        )
+        priority_2_re = re.compile(r"\btotal\b", re.IGNORECASE)
+        exclude_total_re = re.compile(
+            r"\b(?:sub[\s\-]*total|mrp\s+total|tax|gst|cgst|sgst|igst|vat|cess)\b",
+            re.IGNORECASE,
+        )
+
+        lines = [line.strip() for line in text.splitlines() if line.strip()]
+        for pattern in (priority_1_re, priority_2_re):
+            for line in reversed(lines):
+                if exclude_total_re.search(line):
+                    continue
+                if pattern.search(line):
+                    matches = amt_re.findall(line)
+                    if matches:
+                        try:
+                            return float(matches[-1].replace(",", ""))
+                        except ValueError:
+                            continue
+        return None
+
     def extract_with_heuristics(
         self,
         doc_type: DocumentTypeEnum,
@@ -229,20 +388,30 @@ class ExtractionService:
 
         # 2. Search for amount
         amount = None
-        amt_match = re.search(r"[$€£₹]?\s*([0-9]+[,\.][0-9]{2})\b", text)
-        if amt_match:
-            try:
-                amount = float(amt_match.group(1).replace(",", ""))
-            except ValueError:
-                pass
-
-        if amount is None:
-            int_match = re.search(r"(?:total\s*amount\s*collected|total\s*amount|grand\s*total|collected|paid)[^\d\n\r]*([0-9]{2,8})(?:\s*[\/\-]|\b)", text, re.IGNORECASE)
-            if int_match:
+        if doc_type == DocumentTypeEnum.RECEIPT:
+            amount = self._extract_receipt_total_amount(text)
+        else:
+            amt_match = re.search(
+                r"[$€£₹]?\s*(\d{1,3}(?:,\d{3})*(?:\.\d{2})|\d+[,\.]\d{2})\b",
+                text,
+            )
+            if amt_match:
                 try:
-                    amount = float(int_match.group(1))
+                    amount = float(amt_match.group(1).replace(",", ""))
                 except ValueError:
                     pass
+
+            if amount is None:
+                int_match = re.search(
+                    r"(?:total\s*amount\s*collected|total\s*amount|grand\s*total|collected|paid)[^\d\n\r]*(\d{2,8})(?:\s*[\/\-]|\b)",
+                    text,
+                    re.IGNORECASE,
+                )
+                if int_match:
+                    try:
+                        amount = float(int_match.group(1))
+                    except ValueError:
+                        pass
 
         # Check for word amounts like 'eight thousand five hundred'
         words_amt = None
@@ -309,13 +478,15 @@ class ExtractionService:
                 if m_r2:
                     rcpt_no = m_r2.group(1)
 
+            items_purchased = self._extract_receipt_items(text, merchant=merchant)
+
             extracted = {
                 "merchant": merchant,
                 "receipt_number": rcpt_no,
                 "transaction_date": primary_date,
                 "amount": amount,
                 "currency": currency,
-                "items_purchased": None
+                "items_purchased": items_purchased,
             }
 
         elif doc_type == DocumentTypeEnum.WARRANTY_CARD:
@@ -441,13 +612,16 @@ class ExtractionService:
         5. Post-process dates, warranties, and currencies.
         6. Return complete preview payload (pages, tables, full_text, additional_data).
         """
+        pipeline_start = time.perf_counter()
         all_warnings: List[str] = []
         all_errors: List[str] = []
         pages_content: List[Dict[str, Any]] = []
         all_tables: List[Dict[str, Any]] = []
 
         # 1. File validation
+        t0 = time.perf_counter()
         is_valid, mime_type, val_error = validate_file_content(file_bytes, filename)
+        validation_ms = round((time.perf_counter() - t0) * 1000, 1)
         if not is_valid:
             return {
                 "success": False,
@@ -468,6 +642,7 @@ class ExtractionService:
         ocr_confidence: Optional[float] = None
 
         # 2. Extract text based on MIME type
+        t_text_start = time.perf_counter()
         if mime_type == "application/pdf":
             pdf_res = PdfService.extract_text_from_pdf(file_bytes)
             all_warnings.extend(pdf_res["warnings"])
@@ -613,7 +788,10 @@ class ExtractionService:
                 "tables": img_res.get("tables", [])
             })
 
+        text_extraction_ms = round((time.perf_counter() - t_text_start) * 1000, 1)
+
         # 3. Classify Document
+        t_cls_start = time.perf_counter()
         if provided_doc_type:
             doc_type = provided_doc_type
             doc_confidence = 1.0
@@ -624,22 +802,39 @@ class ExtractionService:
             doc_confidence = cls_res["confidence"]
             requires_review = cls_res["requires_review"]
             all_warnings.extend(cls_res["warnings"])
+        classification_ms = round((time.perf_counter() - t_cls_start) * 1000, 1)
 
         # 4. Extract Entities & Additional Content
+        t_ent_start = time.perf_counter()
         ext_res = self.extract_document_entities(
             doc_type,
             extracted_text,
             user_api_key=user_api_key,
         )
+        entity_extraction_ms = round((time.perf_counter() - t_ent_start) * 1000, 1)
         all_warnings.extend(ext_res["warnings"])
         raw_entities = ext_res["extracted"]
         additional_data = ext_res.get("additional", {})
         field_conf = ext_res.get("field_confidence", {})
 
         # 5. Deterministic Date & Warranty Calculation
+        t_post_start = time.perf_counter()
         w_res = warranty_service.post_process_extracted_data(doc_type, raw_entities)
         normalized_data = w_res["normalized_data"]
         all_warnings.extend(w_res["warnings"])
+        post_process_ms = round((time.perf_counter() - t_post_start) * 1000, 1)
+        total_ms = round((time.perf_counter() - pipeline_start) * 1000, 1)
+
+        logger.info(
+            "Pipeline timings (mime=%s): validation=%.1fms text=%.1fms classify=%.1fms entities=%.1fms post=%.1fms total=%.1fms",
+            mime_type,
+            validation_ms,
+            text_extraction_ms,
+            classification_ms,
+            entity_extraction_ms,
+            post_process_ms,
+            total_ms,
+        )
 
         # Overall confidence calculation
         confidence = round((doc_confidence + (ocr_confidence or 0.85)) / 2.0, 2)

@@ -1,5 +1,13 @@
 const AppError = require("../utils/AppError");
 
+const SAFE_GATEWAY_CODES = new Set([
+  "AI_SERVICE_TIMEOUT",
+  "AI_SERVICE_UNAVAILABLE",
+  "AI_FEATURE_UNAVAILABLE",
+  "AI_SERVICE_ERROR",
+  "AI_SERVICE_AUTH_ERROR",
+]);
+
 const getValidationDetails = (error) =>
   Object.entries(error.errors || {}).map(([field, detail]) => ({
     field,
@@ -30,9 +38,13 @@ const errorHandler = (error, req, res, next) => {
     details = getValidationDetails(error);
   } else if (error instanceof AppError) {
     statusCode = error.statusCode;
-    code = statusCode >= 500 ? "INTERNAL_SERVER_ERROR" : error.code;
+    const isSafeGatewayError = statusCode >= 500 && SAFE_GATEWAY_CODES.has(error.code);
+    code =
+      statusCode >= 500 && !isSafeGatewayError
+        ? "INTERNAL_SERVER_ERROR"
+        : error.code;
     message =
-      environment === "production" && statusCode >= 500
+      environment === "production" && statusCode >= 500 && !isSafeGatewayError
         ? "Internal server error"
         : error.message;
     details = statusCode >= 500 ? [] : error.details;

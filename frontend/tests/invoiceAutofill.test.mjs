@@ -11,6 +11,7 @@ const emptyForm = () => ({
   productType: '',
   typeCustom: '',
   purchaseDate: '',
+  purchasePrice: '',
   warranty: '',
   warrantyCustom: '',
 })
@@ -102,4 +103,38 @@ test('mapExtractedFieldsToForm reports hasReadableText false when empty', () => 
   )
   assert.equal(hasReadableText, false)
   assert.equal(filledFields.length, 0)
+})
+
+test('mapExtractedFieldsToForm maps RECEIPT items_purchased and transaction_date without guessing or using merchant', () => {
+  const receiptResult = {
+    success: true,
+    document_type: 'RECEIPT',
+    full_text: 'Corner Mart\nDate: 2026-06-10\nWireless Mouse 29.99\nUSB-C Cable 12.50',
+    extracted_data: {
+      merchant: 'Corner Mart',
+      receipt_number: '1004',
+      transaction_date: '2026-06-10',
+      amount: 42.49,
+      items_purchased: [
+        { item_name: 'Wireless Mouse', price: 29.99 },
+        { item_name: 'USB-C Cable', price: 12.5 },
+      ],
+    },
+  }
+
+  const { nextForm, hasReadableText, multipleItemsCount } = mapExtractedFieldsToForm(
+    receiptResult,
+    emptyForm()
+  )
+
+  assert.equal(hasReadableText, true)
+  assert.equal(multipleItemsCount, 2)
+  assert.equal(nextForm.name, 'Wireless Mouse')
+  assert.equal(nextForm.purchaseDate, '2026-06-10')
+  assert.equal(nextForm.purchasePrice, '29.99')
+  // Must NOT map merchant or guess brand/category/productType/warranty
+  assert.equal(nextForm.brand, '')
+  assert.equal(nextForm.category, '')
+  assert.equal(nextForm.productType, '')
+  assert.equal(nextForm.warranty, '')
 })

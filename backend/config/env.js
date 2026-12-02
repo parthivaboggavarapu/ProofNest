@@ -154,7 +154,7 @@ const validateEnv = (source) => {
     }
   }
 
-  let aiServiceTimeoutMs = 30000;
+  let aiServiceTimeoutMs = 90000;
   if (
     typeof source.AI_SERVICE_TIMEOUT_MS === "string" &&
     source.AI_SERVICE_TIMEOUT_MS.trim() !== ""

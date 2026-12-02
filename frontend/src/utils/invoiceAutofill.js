@@ -63,18 +63,46 @@ function normalizeWarrantyOption(raw) {
   return { option: 'Other', custom: clean }
 }
 
+function parseOptionalPrice(value) {
+  if (typeof value === 'number' && Number.isFinite(value) && value >= 0) {
+    return String(value)
+  }
+  if (typeof value === 'string' && value.trim() !== '') {
+    const cleaned = value.replace(/[^0-9.]/g, '')
+    const num = Number(cleaned)
+    if (cleaned !== '' && Number.isFinite(num) && num >= 0) {
+      return String(num)
+    }
+  }
+  return ''
+}
+
 /**
- * Maps AI extraction response fields into the MyProducts form state
- * without overwriting fields the user already filled and without guessing productType.
+ * Maps AI extraction response fields (INVOICE, RECEIPT, WARRANTY_CARD, etc.)
+ * into the MyProducts form state without overwriting user-entered values,
+ * without mapping merchant to product name/brand, and without guessing missing fields.
  */
 export function mapExtractedFieldsToForm(extractionResult, currentForm) {
   const data = (extractionResult && extractionResult.extracted_data) || {}
   const nextForm = { ...currentForm }
   const filledFields = []
 
-  if (!nextForm.name && typeof data.product_name === 'string' && data.product_name.trim()) {
-    nextForm.name = data.product_name.trim()
-    filledFields.push('Product Name')
+  const items = Array.isArray(data.items_purchased)
+    ? data.items_purchased.filter(
+        (item) => item && typeof item.item_name === 'string' && item.item_name.trim() !== ''
+      )
+    : []
+  const firstReceiptItem = items.length > 0 ? items[0] : null
+  const multipleItemsCount = items.length > 1 ? items.length : 0
+
+  if (!nextForm.name) {
+    if (typeof data.product_name === 'string' && data.product_name.trim()) {
+      nextForm.name = data.product_name.trim()
+      filledFields.push('Product Name')
+    } else if (firstReceiptItem) {
+      nextForm.name = firstReceiptItem.item_name.trim()
+      filledFields.push('Product Name')
+    }
   }
 
   if (!nextForm.brand && typeof data.brand === 'string' && data.brand.trim()) {
@@ -104,6 +132,20 @@ export function mapExtractedFieldsToForm(extractionResult, currentForm) {
     }
   }
 
+  if (nextForm.purchasePrice !== undefined && !nextForm.purchasePrice) {
+    const rawPrice =
+      (firstReceiptItem && firstReceiptItem.price !== undefined
+        ? firstReceiptItem.price
+        : undefined) ??
+      data.purchase_amount ??
+      data.amount
+    const parsedPrice = parseOptionalPrice(rawPrice)
+    if (parsedPrice) {
+      nextForm.purchasePrice = parsedPrice
+      filledFields.push('Purchase Price')
+    }
+  }
+
   if (!nextForm.warranty) {
     const rawWarranty = data.warranty_duration || data.warranty_details
     const matchedWarranty = normalizeWarrantyOption(rawWarranty)
@@ -121,5 +163,5 @@ export function mapExtractedFieldsToForm(extractionResult, currentForm) {
         extractionResult.full_text.trim()
     ) || filledFields.length > 0
 
-  return { nextForm, filledFields, hasReadableText }
+  return { nextForm, filledFields, hasReadableText, multipleItemsCount }
 }

@@ -1,16 +1,21 @@
 """Optical Character Recognition (OCR) service utilizing Tesseract and Pillow."""
 
 import io
+import logging
 import re
-from pathlib import Path
-from typing import Dict, Any, List, Optional
+import time
+from typing import Dict, Any, List, Optional, Tuple
 from PIL import Image, ImageOps, ImageEnhance, ImageFilter
 import pytesseract
 from app.config import settings
 
+logger = logging.getLogger("proofnest-ocr-service")
+
+MAX_OCR_DIMENSION = 1800
+
 
 class OcrService:
-    """Provides image OCR processing, contrast normalization, multi-layout parsing, and Tesseract invocation."""
+    """Provides image OCR processing, bounded resizing, single-pass parsing, and Tesseract invocation."""
 
     def __init__(self):
         self._init_tesseract()
@@ -32,55 +37,91 @@ class OcrService:
         self,
         image: Image.Image,
         upscale: bool = False,
-        contrast: float = 1.8,
-        sharpen: bool = False
+        contrast: float = 1.6,
+        sharpen: bool = False,
+        max_dimension: int = MAX_OCR_DIMENSION,
     ) -> Image.Image:
         """
-        Preprocesses an image for optimal OCR:
+        Preprocesses an image for fast, accurate OCR on CPU-constrained hosts:
         - Corrects EXIF rotation.
-        - Optionally upscales low-res images via LANCZOS.
-        - Converts to grayscale.
-        - Enhances contrast.
-        - Optionally applies unsharp mask / sharpening.
+        - Downscales oversized photos (> max_dimension px) to bound Tesseract runtime.
+        - Optionally upscales very small images.
+        - Converts to grayscale and normalizes contrast.
         """
-        # Apply EXIF rotation if available
         image = ImageOps.exif_transpose(image)
 
-        # Upscale if requested and image is relatively small
-        if upscale and (image.width < 1500 or image.height < 1500):
+        if max_dimension and (image.width > max_dimension or image.height > max_dimension):
+            image = image.copy()
+            image.thumbnail((max_dimension, max_dimension), Image.Resampling.LANCZOS)
+        elif upscale and (image.width < 1000 or image.height < 1000):
             scale = 1.5
             new_size = (int(image.width * scale), int(image.height * scale))
             image = image.resize(new_size, Image.Resampling.LANCZOS)
 
-        # Convert to grayscale
         if image.mode != "L":
             image = image.convert("L")
 
-        # Increase contrast for binarization
         if contrast != 1.0:
             enhancer = ImageEnhance.Contrast(image)
             image = enhancer.enhance(contrast)
 
-        # Sharpening
         if sharpen:
             image = image.filter(ImageFilter.SHARPEN)
 
         return image
 
+    @staticmethod
+    def _reconstruct_text_and_confidence(data: Dict[str, List[Any]]) -> Tuple[str, Optional[float]]:
+        """Reconstructs line-ordered text and average word confidence from a single image_to_data call."""
+        texts = data.get("text") or []
+        confs = data.get("conf") or []
+        blocks = data.get("block_num") or []
+        pars = data.get("par_num") or []
+        lines = data.get("line_num") or []
+
+        line_buckets: Dict[Tuple[int, int, int], List[str]] = {}
+        conf_values: List[int] = []
+
+        for idx, word in enumerate(texts):
+            word_str = str(word or "").strip()
+            if idx < len(confs):
+                raw_conf = str(confs[idx]).strip()
+                if raw_conf.lstrip("-").isdigit():
+                    c_val = int(raw_conf)
+                    if c_val >= 0:
+                        conf_values.append(c_val)
+
+            if not word_str:
+                continue
+
+            key = (
+                int(blocks[idx]) if idx < len(blocks) else 0,
+                int(pars[idx]) if idx < len(pars) else 0,
+                int(lines[idx]) if idx < len(lines) else 0,
+            )
+            line_buckets.setdefault(key, []).append(word_str)
+
+        reconstructed_lines = [" ".join(words) for words in line_buckets.values() if words]
+        full_text = "\n".join(reconstructed_lines).strip()
+        confidence = (
+            round(sum(conf_values) / (len(conf_values) * 100.0), 2)
+            if conf_values
+            else None
+        )
+        return full_text, confidence
+
     def _detect_tabular_lines(self, text: str) -> List[Dict[str, Any]]:
-        """Identifies lines with columnar / tabular patterns (e.g. quantity, description, unit price, total)."""
+        """Identifies lines with columnar / tabular patterns (e.g. description, price, total)."""
         tables = []
         for line in text.splitlines():
             line_str = line.strip()
             if not line_str:
                 continue
-            # Look for lines with vertical bars, tabs, or multiple numeric columns
             if "|" in line_str:
                 cols = [c.strip() for c in line_str.split("|") if c.strip()]
                 if len(cols) >= 2:
                     tables.append({"raw": line_str, "columns": cols})
             else:
-                # Check for line with description followed by price / numbers
                 parts = re.split(r"\s{2,}", line_str)
                 if len(parts) >= 2 and any(re.search(r"\d", p) for p in parts[1:]):
                     tables.append({"raw": line_str, "columns": parts})
@@ -92,16 +133,10 @@ class OcrService:
         multi_pass: bool = True
     ) -> Dict[str, Any]:
         """
-        Performs multi-pass OCR on image bytes.
-        Returns:
-            text: full cleaned OCR text
-            layout_text: tabular/uniform block layout text
-            confidence: average confidence (0.0 - 1.0)
-            tables: detected tabular rows
-            image_size: dimensions string
-            warnings: list of warnings
-            errors: list of errors
+        Performs bounded, single-pass-first OCR on image bytes (with fallback pass only when needed).
+        Returns text, layout_text, confidence, tables, image_size, timings, warnings, errors.
         """
+        total_start = time.perf_counter()
         warnings: List[str] = []
         errors: List[str] = []
 
@@ -129,52 +164,74 @@ class OcrService:
 
         try:
             stream = io.BytesIO(image_bytes)
-            img = Image.open(stream)
+            with Image.open(stream) as img:
+                width, height = img.size
+                if width == 0 or height == 0:
+                    return {
+                        "text": "",
+                        "layout_text": "",
+                        "confidence": None,
+                        "tables": [],
+                        "warnings": warnings,
+                        "errors": ["Image has invalid dimensions (0x0)."]
+                    }
 
-            width, height = img.size
-            if width == 0 or height == 0:
-                return {
-                    "text": "",
-                    "layout_text": "",
-                    "confidence": None,
-                    "tables": [],
-                    "warnings": warnings,
-                    "errors": ["Image has invalid dimensions (0x0)."]
-                }
+                if width < 100 or height < 100:
+                    warnings.append(
+                        f"Image resolution is very low ({width}x{height}px); OCR accuracy may be degraded."
+                    )
 
-            if width < 100 or height < 100:
-                warnings.append(f"Image resolution is very low ({width}x{height}px); OCR accuracy may be degraded.")
+                prep_start = time.perf_counter()
+                processed_img = self.preprocess_image(img, upscale=False, contrast=1.6)
+                preprocess_ms = round((time.perf_counter() - prep_start) * 1000, 1)
 
-            # Pass 1: Standard layout analysis (PSM 3)
-            processed_img1 = self.preprocess_image(img, upscale=False, contrast=1.8)
-            text_psm3 = pytesseract.image_to_string(processed_img1, config="--psm 3").strip()
+            tess_start = time.perf_counter()
+            data_psm3 = pytesseract.image_to_data(
+                processed_img,
+                config="--psm 3",
+                output_type=pytesseract.Output.DICT,
+            )
+            primary_text, confidence = self._reconstruct_text_and_confidence(data_psm3)
 
-            # Pass 2: Single uniform block of text (PSM 6) for preserving horizontal column alignments
             text_psm6 = ""
-            if multi_pass:
+            if multi_pass and len(re.sub(r"\s+", "", primary_text)) < 20:
                 try:
-                    text_psm6 = pytesseract.image_to_string(processed_img1, config="--psm 6").strip()
+                    data_psm6 = pytesseract.image_to_data(
+                        processed_img,
+                        config="--psm 6",
+                        output_type=pytesseract.Output.DICT,
+                    )
+                    text_psm6, conf_psm6 = self._reconstruct_text_and_confidence(data_psm6)
+                    if not primary_text and text_psm6:
+                        primary_text = text_psm6
+                        confidence = conf_psm6
                 except Exception:
                     text_psm6 = ""
 
-            # Primary text is PSM 3; if PSM 3 is empty but PSM 6 found text, use PSM 6
-            primary_text = text_psm3 if text_psm3 else text_psm6
-
-            # Compute confidence from image_to_data
-            confidence: Optional[float] = None
-            try:
-                data = pytesseract.image_to_data(processed_img1, output_type=pytesseract.Output.DICT)
-                conf_list = [int(c) for c in data.get("conf", []) if str(c).lstrip("-").isdigit() and int(c) >= 0]
-                if conf_list:
-                    confidence = round(sum(conf_list) / (len(conf_list) * 100.0), 2)
-            except Exception:
-                confidence = None
-
-            # Detect tabular structures
+            tesseract_ms = round((time.perf_counter() - tess_start) * 1000, 1)
             tables = self._detect_tabular_lines(text_psm6 if text_psm6 else primary_text)
 
             if not primary_text:
-                warnings.append("OCR completed successfully, but no readable text was detected in the image.")
+                warnings.append(
+                    "OCR completed successfully, but no readable text was detected in the image."
+                )
+
+            total_ms = round((time.perf_counter() - total_start) * 1000, 1)
+            timings = {
+                "preprocess_ms": preprocess_ms,
+                "tesseract_ms": tesseract_ms,
+                "total_ms": total_ms,
+            }
+            logger.info(
+                "OCR completed (%dx%d -> %dx%d) preprocess=%.1fms tesseract=%.1fms total=%.1fms",
+                width,
+                height,
+                processed_img.width,
+                processed_img.height,
+                preprocess_ms,
+                tesseract_ms,
+                total_ms,
+            )
 
             return {
                 "text": primary_text,
@@ -182,8 +239,9 @@ class OcrService:
                 "confidence": confidence,
                 "tables": tables,
                 "image_size": f"{width}x{height}",
+                "timings": timings,
                 "warnings": warnings,
-                "errors": errors
+                "errors": errors,
             }
 
         except Exception as e:

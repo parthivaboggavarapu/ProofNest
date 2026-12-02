@@ -144,6 +144,7 @@ function MyProducts({
     productType: '',
     typeCustom: '',
     purchaseDate: '',
+    purchasePrice: '',
     warranty: '',
     warrantyCustom: '',
   })
@@ -190,10 +191,12 @@ function MyProducts({
       const result = await aiApi.extractByDocumentId(docId)
       let filledCount = 0
       let readable = false
+      let multiCount = 0
       setFormData((prev) => {
         const mapped = mapExtractedFieldsToForm(result, prev)
         filledCount = mapped.filledFields.length
         readable = mapped.hasReadableText
+        multiCount = mapped.multipleItemsCount || 0
         return mapped.nextForm
       })
 
@@ -207,10 +210,12 @@ function MyProducts({
         return
       }
 
-      if ((result.warnings && result.warnings.length > 0) || result.requires_review || filledCount === 0) {
+      if ((result.warnings && result.warnings.length > 0) || result.requires_review || filledCount === 0 || multiCount > 1) {
         setOcrStatus('warning')
         setOcrMessage(
-          filledCount > 0
+          multiCount > 1
+            ? `Extracted ${filledCount} field(s) using the first of ${multiCount} receipt items. Please review before saving.`
+            : filledCount > 0
             ? `Extracted ${filledCount} field(s) with warnings. Please review and complete any missing details.`
             : 'Invoice text was read, but product fields could not be reliably identified. Please fill them manually.'
         )
@@ -338,6 +343,7 @@ function MyProducts({
       category: finalCategory,
       productType: finalType,
       purchaseDate: formData.purchaseDate,
+      purchasePrice: formData.purchasePrice ? Number(formData.purchasePrice) : undefined,
       warranty: finalWarranty,
       date: `Purchased: ${new Date(
         formData.purchaseDate
@@ -363,6 +369,7 @@ function MyProducts({
         productType: '',
         typeCustom: '',
         purchaseDate: '',
+        purchasePrice: '',
         warranty: '',
         warrantyCustom: '',
       })
@@ -904,6 +911,27 @@ function MyProducts({
                     <option value="Unknown">Unknown</option>
                   </select>
                 </div>
+              </div>
+
+              {/* PURCHASE PRICE (OPTIONAL) */}
+              <div>
+                <label className="mb-1 block text-sm font-semibold text-slate-700">
+                  Purchase Price (optional)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={formData.purchasePrice}
+                  onChange={(e) =>
+                    setFormData({
+                      ...formData,
+                      purchasePrice: e.target.value,
+                    })
+                  }
+                  placeholder="e.g. 1250.00"
+                  className="w-full rounded-xl border border-slate-200 px-4 py-3 outline-none focus:border-emerald-600"
+                />
               </div>
 
               {(formData.warranty === 'Other' ||

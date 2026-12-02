@@ -176,6 +176,7 @@ function Dashboard({ user, onNavigate, onLogout }) {
       model: newProduct.productType || '',
       category: newProduct.category,
       purchaseDate: newProduct.purchaseDate || undefined,
+      purchasePrice: newProduct.purchasePrice,
       warrantyExpiry,
     })
     const createdProduct = createdRes.product

@@ -4,14 +4,14 @@ class AiServiceClient {
   constructor({
     baseUrl = process.env.AI_SERVICE_URL || "",
     apiKey = process.env.AI_SERVICE_API_KEY || "",
-    timeoutMs = Number(process.env.AI_SERVICE_TIMEOUT_MS || 30000),
+    timeoutMs = Number(process.env.AI_SERVICE_TIMEOUT_MS || 90000),
     environment = process.env.NODE_ENV || "development",
     fetchImpl = globalThis.fetch,
   } = {}) {
     this.baseUrl = String(baseUrl || "").trim().replace(/\/+$/, "");
     this.apiKey = String(apiKey || "").trim();
     this.timeoutMs =
-      Number.isFinite(timeoutMs) && timeoutMs >= 1000 ? timeoutMs : 30000;
+      Number.isFinite(timeoutMs) && timeoutMs >= 1000 ? timeoutMs : 90000;
     this.environment = environment;
     this.fetchImpl = fetchImpl;
   }

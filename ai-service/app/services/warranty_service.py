@@ -14,7 +14,7 @@ class WarrantyService:
         """Normalizes currency symbols to ISO 4217 standard codes."""
         if not curr_str:
             return None
-        cleaned = curr_str.strip().upper()
+        cleaned = curr_str.strip().rstrip(".").upper()
         mapping = {
             "$": "USD",
             "USD": "USD",
@@ -26,6 +26,8 @@ class WarrantyService:
             "₹": "INR",
             "INR": "INR",
             "RS": "INR",
+            "RUPEE": "INR",
+            "RUPEES": "INR",
             "CAD": "CAD",
             "AUD": "AUD"
         }

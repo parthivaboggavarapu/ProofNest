@@ -57,3 +57,119 @@ def test_mocked_llm_invoice_extraction(mock_openrouter_invoice):
     assert extracted["merchant"] == "Acme Electronics"
     assert extracted["invoice_number"] == "INV-9021"
     assert extracted["purchase_amount"] == 1250.00
+
+
+def test_receipt_heuristic_single_item_without_openrouter():
+    receipt_text = (
+        "Corner Mart\n"
+        "Receipt No: 1004\n"
+        "Date: 2026-06-10\n"
+        "Wireless Mouse 29.99\n"
+        "Tax 2.40\n"
+        "Total 32.39\n"
+    )
+    res = extraction_service.extract_document_entities(
+        DocumentTypeEnum.RECEIPT,
+        receipt_text,
+        user_api_key=None,
+    )
+    extracted = res["extracted"]
+    assert extracted["merchant"] == "Corner Mart"
+    assert extracted["items_purchased"] == [
+        {"item_name": "Wireless Mouse", "price": 29.99}
+    ]
+
+
+def test_receipt_heuristic_multiple_items_excludes_merchant_tax_totals():
+    receipt_text = (
+        "SuperTech Retail\n"
+        "123 Main Street, Floor 2\n"
+        "GSTIN: 29ABCDE1234F1Z5\n"
+        "Date: 2026-07-01\n"
+        "Mechanical Keyboard 89.50\n"
+        "2 x USB-C Cable 25.00\n"
+        "Subtotal 114.50\n"
+        "CGST 9.00\n"
+        "SGST 9.00\n"
+        "Grand Total 132.50\n"
+        "Thank you for shopping!\n"
+    )
+    res = extraction_service.extract_document_entities(
+        DocumentTypeEnum.RECEIPT,
+        receipt_text,
+        user_api_key=None,
+    )
+    extracted = res["extracted"]
+    assert extracted["items_purchased"] == [
+        {"item_name": "Mechanical Keyboard", "price": 89.50},
+        {"item_name": "USB-C Cable", "price": 25.00},
+    ]
+
+
+def test_receipt_heuristic_no_items_returns_none():
+    receipt_text = (
+        "City Parking Garage\n"
+        "Receipt No: 5512\n"
+        "Date: 2026-08-05\n"
+        "Tax 1.50\n"
+        "Total 15.00\n"
+    )
+    res = extraction_service.extract_document_entities(
+        DocumentTypeEnum.RECEIPT,
+        receipt_text,
+        user_api_key=None,
+    )
+    assert res["extracted"]["items_purchased"] is None
+
+
+def test_receipt_heuristic_indian_rupee_gst_format():
+    receipt_text = (
+        "Reliance Digital\n"
+        "Plot 14, MG Road, Bengaluru\n"
+        "GSTIN: 29AABCR1234A1Z5\n"
+        "Receipt No: 88421\n"
+        "Date: 2026-09-12\n"
+        "1 x Logitech MX Master 3S_   Rs. 8,995.00\n"
+        "2 x HDMI Braided Cable   Rs. 798.00\n"
+        "Sub-Total   ₹9,793.00\n"
+        "CGST 9%   ₹881.37\n"
+        "SGST 9%   ₹881.37\n"
+        "Grand Total   ₹11,555.74\n"
+    )
+    res = extraction_service.extract_document_entities(
+        DocumentTypeEnum.RECEIPT,
+        receipt_text,
+        user_api_key=None,
+    )
+    extracted = res["extracted"]
+    assert extracted["merchant"] == "Reliance Digital"
+    assert extracted["amount"] == 11555.74
+    assert extracted["currency"] == "INR"
+    assert extracted["items_purchased"] == [
+        {"item_name": "Logitech MX Master 3S", "price": 8995.0},
+        {"item_name": "HDMI Braided Cable", "price": 798.0},
+    ]
+
+
+def test_receipt_currency_variants_normalize_to_inr_and_no_item_price_as_total():
+    from app.services.warranty_service import warranty_service
+
+    for raw in ("Rs.", "Rs", "₹", "INR"):
+        assert warranty_service.normalize_currency(raw) == "INR"
+
+    receipt_without_total = (
+        "Tech Store\n"
+        "Date: 2026-09-12\n"
+        "Wireless Mouse Rs 1,299.00\n"
+    )
+    res = extraction_service.extract_document_entities(
+        DocumentTypeEnum.RECEIPT,
+        receipt_without_total,
+        user_api_key=None,
+    )
+    extracted = res["extracted"]
+    assert extracted["currency"] == "INR"
+    assert extracted["amount"] is None
+    assert extracted["items_purchased"] == [
+        {"item_name": "Wireless Mouse", "price": 1299.0}
+    ]

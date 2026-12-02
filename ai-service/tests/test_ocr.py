@@ -35,3 +35,22 @@ def test_empty_image_stream():
     res = ocr_service.extract_text_from_image(b"")
     assert len(res["errors"]) > 0
     assert "empty" in res["errors"][0]
+
+
+def test_oversized_image_downscaled_and_timed():
+    # Create oversized 3600x2400 image and verify bounded downscale + stage timings
+    img = Image.new("RGB", (3600, 2400), color=(255, 255, 255))
+    draw = ImageDraw.Draw(img)
+    draw.text((100, 100), "RECEIPT TOTAL $50.00", fill=(0, 0, 0))
+
+    processed = ocr_service.preprocess_image(img)
+    assert max(processed.width, processed.height) <= 1800
+
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    res = ocr_service.extract_text_from_image(buf.getvalue())
+    assert len(res["errors"]) == 0
+    assert "timings" in res
+    assert res["timings"]["preprocess_ms"] >= 0
+    assert res["timings"]["tesseract_ms"] >= 0
+    assert res["timings"]["total_ms"] >= 0

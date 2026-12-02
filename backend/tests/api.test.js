@@ -613,5 +613,47 @@ test("Backend Product, Document/GridFS, Repair, and AI APIs", async (t) => {
     const res = await client.classifyDocument({ text: "INVOICE" });
     assert.strictEqual(res.success, true);
     assert.strictEqual(capturedHeaders["X-API-Key"], "my-secret-key");
+
+    // Timeout produces 504 AI_SERVICE_TIMEOUT and errorHandler preserves it in production
+    const timeoutClient = new AiServiceClient({
+      baseUrl: "https://ai.example.com",
+      apiKey: "my-secret-key",
+      environment: "production",
+      timeoutMs: 1000,
+      fetchImpl: async () => {
+        const err = new Error("The operation was aborted");
+        err.name = "AbortError";
+        throw err;
+      },
+    });
+    let caught = null;
+    try {
+      await timeoutClient.extractDocument({
+        buffer: Buffer.from("%PDF-1.4\n"),
+        filename: "slow.pdf",
+        mimeType: "application/pdf",
+      });
+    } catch (e) {
+      caught = e;
+    }
+    assert.ok(caught);
+    assert.strictEqual(caught.statusCode, 504);
+    assert.strictEqual(caught.code, "AI_SERVICE_TIMEOUT");
+
+    const errorHandler = require("../middleware/errorHandler");
+    const mockRes = {
+      status(c) {
+        this.statusCode = c;
+        return this;
+      },
+      json(b) {
+        this.body = b;
+        return this;
+      },
+    };
+    errorHandler(caught, { app: { locals: { environment: "production" } } }, mockRes, () => {});
+    assert.strictEqual(mockRes.statusCode, 504);
+    assert.strictEqual(mockRes.body.error.code, "AI_SERVICE_TIMEOUT");
+    assert.strictEqual(mockRes.body.error.message, "AI service request timed out");
   });
 });
