@@ -146,3 +146,51 @@ def test_byok_request_scoped_isolation_concurrent_users(client, monkeypatch):
     assert "2222" in r2.json()["reply"]
     assert "sk-or-v1-userA-secret-1111" in seen_keys
     assert "sk-or-v1-userB-secret-2222" in seen_keys
+
+
+def test_api_classify_file(client, sample_invoice_pdf):
+    files = {"file": ("invoice.pdf", sample_invoice_pdf, "application/pdf")}
+    res = client.post("/ai/classify", files=files)
+    assert res.status_code == 200
+    data = res.json()
+    assert data["success"] is True
+    assert data["document_type"] == "INVOICE"
+
+
+@pytest.mark.asyncio
+async def test_health_remains_responsive_during_slow_extraction(monkeypatch, sample_invoice_pdf):
+    import asyncio
+    import time
+    import httpx
+    from app.main import app
+    from app.services.extraction_service import extraction_service
+
+    original_pipeline = extraction_service.process_file_pipeline
+
+    def slow_pipeline(*args, **kwargs):
+        time.sleep(0.8)
+        return original_pipeline(*args, **kwargs)
+
+    monkeypatch.setattr(extraction_service, "process_file_pipeline", slow_pipeline)
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as ac:
+        extract_task = asyncio.create_task(
+            ac.post(
+                "/ai/extract",
+                files={"file": ("invoice.pdf", sample_invoice_pdf, "application/pdf")},
+            )
+        )
+        await asyncio.sleep(0.1)
+
+        health_start = time.perf_counter()
+        health_res = await ac.get("/health")
+        health_elapsed = time.perf_counter() - health_start
+
+        extract_res = await extract_task
+
+    assert health_res.status_code == 200
+    assert health_res.json()["status"] == "ok"
+    assert health_elapsed < 0.4, f"/health was blocked for {health_elapsed:.3f}s"
+    assert extract_res.status_code == 200
+    assert extract_res.json()["success"] is True

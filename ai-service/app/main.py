@@ -1,12 +1,16 @@
 """Main FastAPI application entry point for ProofNest AI Service."""
 
+import asyncio
 import hmac
 import logging
+import time
 from contextlib import asynccontextmanager
 from typing import Optional
+from weakref import WeakKeyDictionary
 from fastapi import FastAPI, UploadFile, File, Form, Depends, HTTPException, Header, status, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
 
 from app.config import settings
 from app.schemas.document import DocumentTypeEnum
@@ -41,6 +45,61 @@ logging.basicConfig(
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s"
 )
 logger = logging.getLogger("proofnest-ai-service")
+
+MAX_CONCURRENT_EXTRACTIONS = 2
+_extraction_semaphores: "WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore]" = WeakKeyDictionary()
+
+
+def _get_extraction_semaphore() -> asyncio.Semaphore:
+    loop = asyncio.get_running_loop()
+    sem = _extraction_semaphores.get(loop)
+    if sem is None:
+        sem = asyncio.Semaphore(MAX_CONCURRENT_EXTRACTIONS)
+        _extraction_semaphores[loop] = sem
+    return sem
+
+
+async def _run_bounded_extraction(
+    file_bytes: bytes,
+    filename: str,
+    provided_doc_type: Optional[DocumentTypeEnum] = None,
+    user_api_key: Optional[str] = None,
+) -> dict:
+    """Offloads CPU-heavy PDF/OCR extraction to a worker thread with bounded concurrency."""
+    started_at = time.perf_counter()
+    semaphore = _get_extraction_semaphore()
+    try:
+        async with semaphore:
+            result = await run_in_threadpool(
+                extraction_service.process_file_pipeline,
+                file_bytes=file_bytes,
+                filename=filename,
+                provided_doc_type=provided_doc_type,
+                user_api_key=user_api_key,
+            )
+        elapsed_ms = round((time.perf_counter() - started_at) * 1000, 1)
+        if result.get("success"):
+            logger.info(
+                "Document extraction completed in %.1fms (type=%s, warnings=%d)",
+                elapsed_ms,
+                getattr(result.get("document_type"), "value", result.get("document_type")),
+                len(result.get("warnings") or []),
+            )
+        else:
+            logger.warning(
+                "Document extraction returned failure in %.1fms (errors=%d)",
+                elapsed_ms,
+                len(result.get("errors") or []),
+            )
+        return result
+    except Exception as exc:
+        elapsed_ms = round((time.perf_counter() - started_at) * 1000, 1)
+        logger.error(
+            "Document extraction crashed after %.1fms: %s",
+            elapsed_ms,
+            redact_secrets(str(exc)),
+        )
+        raise
 
 
 @asynccontextmanager
@@ -153,11 +212,11 @@ async def extract_document(
             except ValueError:
                 pass
 
-        result = extraction_service.process_file_pipeline(
+        result = await _run_bounded_extraction(
             file_bytes=content,
             filename=filename,
             provided_doc_type=doc_type_enum,
-            user_api_key=x_user_openrouter_key
+            user_api_key=x_user_openrouter_key,
         )
         return BaseAiResponse(**result)
     finally:
@@ -195,8 +254,10 @@ async def classify_document(
         try:
             content = await file.read()
             filename = sanitize_filename(file.filename or "uploaded_file")
-            res = extraction_service.process_file_pipeline(
-                content, filename, user_api_key=x_user_openrouter_key
+            res = await _run_bounded_extraction(
+                file_bytes=content,
+                filename=filename,
+                user_api_key=x_user_openrouter_key,
             )
             return ClassificationResponse(
                 success=res["success"],
