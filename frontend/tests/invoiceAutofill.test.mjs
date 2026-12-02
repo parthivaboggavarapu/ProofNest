@@ -138,3 +138,31 @@ test('mapExtractedFieldsToForm maps RECEIPT items_purchased and transaction_date
   assert.equal(nextForm.productType, '')
   assert.equal(nextForm.warranty, '')
 })
+
+test('mapExtractedFieldsToForm rejects address-like product_name such as TENALI, Guntur Dist. - 522', () => {
+  const result = {
+    success: true,
+    document_type: 'INVOICE',
+    full_text: 'INFINITY TECHNOLOGIES\nTENALI, Guntur Dist. - 522',
+    extracted_data: {
+      merchant: 'INFINITY TECHNOLOGIES',
+      product_name: 'TENALI, Guntur Dist. - 522',
+    },
+  }
+
+  const { nextForm, filledFields } = mapExtractedFieldsToForm(result, emptyForm())
+  assert.equal(nextForm.name, '')
+  assert.equal(filledFields.includes('Product Name'), false)
+})
+
+test('mapExtractedFieldsToForm safely handles null, undefined, malformed, and success=false without overwriting', () => {
+  const existing = { ...emptyForm(), name: 'Existing Product', brand: 'Sony' }
+
+  for (const badResult of [null, undefined, 'bad', { success: false, full_text: 'x', extracted_data: { product_name: 'New' } }]) {
+    const res = mapExtractedFieldsToForm(badResult, existing)
+    assert.equal(res.hasReadableText, false)
+    assert.equal(res.filledFields.length, 0)
+    assert.equal(res.nextForm.name, 'Existing Product')
+    assert.equal(res.nextForm.brand, 'Sony')
+  }
+})

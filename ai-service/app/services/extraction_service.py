@@ -211,7 +211,7 @@ class ExtractionService:
         r"receipt|invoice|bill\s+no|order\s+no|txn|transaction|ref\s+no|"
         r"date|time|cashier|operator|server|register|terminal|"
         r"gstin|pan\s*no|tin|fssai|phone|mobile|cell|tel|fax|email|www\.|http|"
-        r"address|road|street|floor|plot|avenue|pin\s*code|zip|"
+        r"address|road|street|floor|plot|plots|avenue|colony|nagar|sector|dist\.?|district|d\.?\s*no|door\s*no|pin\s*code|zip|"
         r"thank\s+you|visit\s+again|welcome|terms|conditions|e&oe|"
         r"qty|quantity|unit\s+price|particulars|description|s\.no|sl\.no"
         r")\b",
@@ -357,6 +357,61 @@ class ExtractionService:
                             continue
         return None
 
+    _ADDRESS_LIKE_RE = re.compile(
+        r"(?:"
+        r"\b(?:d\.?\s*no|door\s*no|ground\s*floor|first\s*floor|plot|plots|road|street|lane|avenue|colony|nagar|sector|dist\.?|district|pin\s*code|zip)\b"
+        r"|-\s*\d{3,6}\b"
+        r"|\b\d{6}\b"
+        r")",
+        re.IGNORECASE,
+    )
+
+    @classmethod
+    def _extract_invoice_product_name(
+        cls, text: str, merchant: Optional[str] = None
+    ) -> Optional[str]:
+        """
+        Extracts a product name from invoice text ONLY from explicit product/model/item
+        labels or clear priced line items. Never falls back to arbitrary lines or addresses.
+        """
+        if not text or not text.strip():
+            return None
+
+        merchant_norm = (
+            merchant.strip().lower()
+            if isinstance(merchant, str) and merchant.strip()
+            else ""
+        )
+
+        # 1. Explicit Product / Model / Item label
+        for line in text.splitlines():
+            clean_line = line.strip()
+            m = re.match(
+                r"^(?:product(?:\s+name)?|model(?:\s+no\.?|\s+number)?|item(?:\s+name)?)\s*[:\-]\s*(.+)$",
+                clean_line,
+                re.IGNORECASE,
+            )
+            if not m:
+                continue
+            cand = m.group(1).strip(" -:\t|_~•·")
+            if (
+                len(cand) >= 2
+                and re.search(r"[a-zA-Z]{2,}", cand)
+                and not cls._ADDRESS_LIKE_RE.search(cand)
+                and not cls._RECEIPT_EXCLUDE_RE.search(cand)
+                and (not merchant_norm or cand.lower() != merchant_norm)
+            ):
+                return cand
+
+        # 2. Priced line items (reuses receipt item extractor with address/tax/total exclusions)
+        items = cls._extract_receipt_items(text, merchant=merchant)
+        if items:
+            first_name = items[0].get("item_name")
+            if first_name and not cls._ADDRESS_LIKE_RE.search(first_name):
+                return first_name
+
+        return None
+
     def extract_with_heuristics(
         self,
         doc_type: DocumentTypeEnum,
@@ -436,16 +491,27 @@ class ExtractionService:
         # 4. Merchant extraction
         first_line = lines[0] if lines else None
         merchant = first_line
-        product_cand = lines[1] if len(lines) > 1 else None
         if first_line and first_line.upper() in ("TAX INVOICE", "INVOICE", "OFFICIAL INVOICE", "RECEIPT", "SALES RECEIPT", "CASH RECEIPT"):
             merchant = lines[1] if len(lines) > 1 else first_line
-            product_cand = lines[2] if len(lines) > 2 else None
 
         # Check specifically for commercial names
         for l in lines[:8]:
             if any(w in l.upper() for w in ("TECHNOLOGIES", "SOLUTIONS", "STORE", "SERVICES", "MART", "CENTRE", "ELECTRONICS")):
                 merchant = l
                 break
+
+        product_cand = self._extract_invoice_product_name(text, merchant=merchant)
+        warranty_product_cand = product_cand
+        if not warranty_product_cand:
+            fallback_line = (
+                lines[2]
+                if first_line
+                and first_line.upper() in ("TAX INVOICE", "INVOICE", "OFFICIAL INVOICE", "RECEIPT", "SALES RECEIPT", "CASH RECEIPT", "WARRANTY CARD", "OFFICIAL WARRANTY CARD")
+                and len(lines) > 2
+                else (lines[1] if len(lines) > 1 else None)
+            )
+            if fallback_line and not self._ADDRESS_LIKE_RE.search(fallback_line):
+                warranty_product_cand = fallback_line
 
         # Search for warranty details if present in document
         warranty_match = re.search(r"(?:warranty|guarantee)[ \t:]*([^\n\r]+)", text, re.IGNORECASE)
@@ -493,7 +559,7 @@ class ExtractionService:
             dur_m = re.search(r"(\d+[\s\-]*(?:year|month|yr|mo)s?)", text, re.IGNORECASE)
             extracted = {
                 "brand": first_line,
-                "product": product_cand,
+                "product": warranty_product_cand,
                 "warranty_duration": dur_m.group(1) if dur_m else None,
                 "warranty_start_date": primary_date,
                 "warranty_expiry_date": date_candidates[1] if len(date_candidates) > 1 else None,

@@ -173,3 +173,33 @@ def test_receipt_currency_variants_normalize_to_inr_and_no_item_price_as_total()
     assert extracted["items_purchased"] == [
         {"item_name": "Wireless Mouse", "price": 1299.0}
     ]
+
+
+def test_invoice_address_never_mapped_to_product_name():
+    invoice_with_address = (
+        "INFINITY TECHNOLOGIES\n"
+        "TENALI, Guntur Dist. - 522 201\n"
+        "Invoice No: 1066\n"
+        "Date: 2022-05-21\n"
+        "Total: 8500.00\n"
+    )
+    res = extraction_service.extract_document_entities(
+        DocumentTypeEnum.INVOICE,
+        invoice_with_address,
+        user_api_key=None,
+    )
+    assert res["extracted"]["product_name"] is None
+
+    invoice_with_product = (
+        "TAX INVOICE\n"
+        "Acme Electronics\n"
+        "Plot 5, Road 2, Hyderabad - 500001\n"
+        "Product: UltraBook Pro 15\n"
+        "Total: $1250.00\n"
+    )
+    res2 = extraction_service.extract_document_entities(
+        DocumentTypeEnum.INVOICE,
+        invoice_with_product,
+        user_api_key=None,
+    )
+    assert res2["extracted"]["product_name"] == "UltraBook Pro 15"

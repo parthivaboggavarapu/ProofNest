@@ -189,18 +189,7 @@ function MyProducts({
     setOcrMessage('Reading invoice...')
     try {
       const result = await aiApi.extractByDocumentId(docId)
-      let filledCount = 0
-      let readable = false
-      let multiCount = 0
-      setFormData((prev) => {
-        const mapped = mapExtractedFieldsToForm(result, prev)
-        filledCount = mapped.filledFields.length
-        readable = mapped.hasReadableText
-        multiCount = mapped.multipleItemsCount || 0
-        return mapped.nextForm
-      })
-
-      if (!result || result.success === false || !readable) {
+      if (!result || typeof result !== 'object' || result.success === false) {
         const errDetail =
           (result?.errors && result.errors[0]) ||
           (result?.warnings && result.warnings[0]) ||
@@ -209,6 +198,23 @@ function MyProducts({
         setOcrMessage(errDetail)
         return
       }
+
+      const syncMapped = mapExtractedFieldsToForm(result, formData)
+      const filledCount = syncMapped.filledFields.length
+      const readable = syncMapped.hasReadableText
+      const multiCount = syncMapped.multipleItemsCount || 0
+
+      if (!readable) {
+        const errDetail =
+          (result?.errors && result.errors[0]) ||
+          (result?.warnings && result.warnings[0]) ||
+          'No readable text could be extracted from this invoice. You can retry OCR or enter details manually.'
+        setOcrStatus('failed')
+        setOcrMessage(errDetail)
+        return
+      }
+
+      setFormData((prev) => mapExtractedFieldsToForm(result, prev).nextForm)
 
       if ((result.warnings && result.warnings.length > 0) || result.requires_review || filledCount === 0 || multiCount > 1) {
         setOcrStatus('warning')

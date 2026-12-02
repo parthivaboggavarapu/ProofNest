@@ -77,26 +77,61 @@ function parseOptionalPrice(value) {
   return ''
 }
 
+function looksLikeAddressOrMetadata(value) {
+  if (!value || typeof value !== 'string') return false
+  const v = value.trim()
+  return (
+    /\b(?:d\.?\s*no|door\s*no|ground\s*floor|first\s*floor|plots?|road|street|lane|avenue|colony|nagar|sector|dist\.?|district|pin\s*code|gstin|invoice\s*no|receipt\s*no)\b/i.test(v) ||
+    /-\s*\d{3,6}\b/.test(v) ||
+    /\b\d{6}\b/.test(v)
+  )
+}
+
 /**
  * Maps AI extraction response fields (INVOICE, RECEIPT, WARRANTY_CARD, etc.)
  * into the MyProducts form state without overwriting user-entered values,
  * without mapping merchant to product name/brand, and without guessing missing fields.
  */
 export function mapExtractedFieldsToForm(extractionResult, currentForm) {
-  const data = (extractionResult && extractionResult.extracted_data) || {}
-  const nextForm = { ...currentForm }
+  const baseForm = currentForm && typeof currentForm === 'object' ? { ...currentForm } : {}
+  if (
+    !extractionResult ||
+    typeof extractionResult !== 'object' ||
+    extractionResult.success === false
+  ) {
+    return {
+      nextForm: baseForm,
+      filledFields: [],
+      hasReadableText: false,
+      multipleItemsCount: 0,
+    }
+  }
+
+  const data =
+    extractionResult.extracted_data && typeof extractionResult.extracted_data === 'object'
+      ? extractionResult.extracted_data
+      : {}
+  const nextForm = baseForm
   const filledFields = []
 
   const items = Array.isArray(data.items_purchased)
     ? data.items_purchased.filter(
-        (item) => item && typeof item.item_name === 'string' && item.item_name.trim() !== ''
+        (item) =>
+          item &&
+          typeof item.item_name === 'string' &&
+          item.item_name.trim() !== '' &&
+          !looksLikeAddressOrMetadata(item.item_name)
       )
     : []
   const firstReceiptItem = items.length > 0 ? items[0] : null
   const multipleItemsCount = items.length > 1 ? items.length : 0
 
   if (!nextForm.name) {
-    if (typeof data.product_name === 'string' && data.product_name.trim()) {
+    if (
+      typeof data.product_name === 'string' &&
+      data.product_name.trim() &&
+      !looksLikeAddressOrMetadata(data.product_name)
+    ) {
       nextForm.name = data.product_name.trim()
       filledFields.push('Product Name')
     } else if (firstReceiptItem) {
