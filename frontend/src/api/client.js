@@ -80,6 +80,7 @@ export const documentsApi = {
     return request(`/api/documents${qs ? `?${qs}` : ''}`);
   },
   upload: (formData) => request('/api/documents', { method: 'POST', body: formData }),
+  update: (id, data) => request(`/api/documents/${id}`, { method: 'PATCH', body: data }),
   remove: (id) => request(`/api/documents/${id}`, { method: 'DELETE' }),
   downloadUrl: (id) => `${API_BASE_URL}/api/documents/${id}/download`,
 };

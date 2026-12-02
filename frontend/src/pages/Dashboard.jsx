@@ -86,6 +86,7 @@ function formatProductForUi(product) {
   return {
     ...product,
     id: product._id,
+    productType: product.model || product.productType || '',
     date: purchaseLabel,
     warranty: warrantyLabel,
     status: displayStatus,
@@ -163,7 +164,7 @@ function Dashboard({ user, onNavigate, onLogout }) {
     [rawProducts]
   )
 
-  const handleAddProduct = async (newProduct, invoiceFile) => {
+  const handleAddProduct = async (newProduct, invoiceFile, uploadedDocumentId) => {
     const warrantyExpiry = computeWarrantyExpiry(
       newProduct.purchaseDate,
       newProduct.warranty
@@ -179,7 +180,13 @@ function Dashboard({ user, onNavigate, onLogout }) {
     })
     const createdProduct = createdRes.product
 
-    if (invoiceFile) {
+    if (uploadedDocumentId) {
+      await documentsApi.update(uploadedDocumentId, {
+        productId: createdProduct._id,
+        title: `${createdProduct.name} Invoice`,
+        type: 'invoice',
+      })
+    } else if (invoiceFile) {
       const formData = new FormData()
       formData.append('file', invoiceFile)
       formData.append('title', `${createdProduct.name} Invoice`)

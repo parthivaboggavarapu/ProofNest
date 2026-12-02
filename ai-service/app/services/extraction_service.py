@@ -529,6 +529,42 @@ class ExtractionService:
                         if ocr_page_texts:
                             extracted_text = "\n\n--- PAGE BREAK ---\n\n".join(ocr_page_texts)
                             ocr_confidence = ocr_confidence or 0.85
+                        else:
+                            # Optional bounded page rasterization fallback if pypdfium2 is installed
+                            try:
+                                import pypdfium2 as pdfium
+                                pdf_doc = pdfium.PdfDocument(file_bytes)
+                                try:
+                                    page_count = min(len(pdf_doc), settings.MAX_PDF_PAGES)
+                                    for p_idx in range(page_count):
+                                        page = pdf_doc[p_idx]
+                                        bitmap = page.render(scale=150 / 72)
+                                        pil_img = bitmap.to_pil()
+                                        img_buf = io.BytesIO()
+                                        pil_img.save(img_buf, format="PNG")
+                                        pil_img.close()
+                                        bitmap.close()
+                                        page.close()
+                                        ocr_img_res = ocr_service.extract_text_from_image(
+                                            img_buf.getvalue(), multi_pass=True
+                                        )
+                                        if ocr_img_res.get("text"):
+                                            ocr_page_texts.append(ocr_img_res["text"])
+                                            pages_content.append({
+                                                "page_number": p_idx + 1,
+                                                "text": ocr_img_res["text"],
+                                                "confidence": ocr_img_res.get("confidence") or 0.8,
+                                                "tables": ocr_img_res.get("tables", []),
+                                            })
+                                            if ocr_confidence is None and ocr_img_res.get("confidence"):
+                                                ocr_confidence = ocr_img_res["confidence"]
+                                finally:
+                                    pdf_doc.close()
+                                if ocr_page_texts:
+                                    extracted_text = "\n\n--- PAGE BREAK ---\n\n".join(ocr_page_texts)
+                                    ocr_confidence = ocr_confidence or 0.8
+                            except ImportError:
+                                pass
                     except Exception as ocr_err:
                         all_warnings.append(f"Failed to perform OCR on scanned PDF: {str(ocr_err)}")
             else:
@@ -607,7 +643,12 @@ class ExtractionService:
 
         # Overall confidence calculation
         confidence = round((doc_confidence + (ocr_confidence or 0.85)) / 2.0, 2)
-        if len(all_warnings) > 2 or doc_type == DocumentTypeEnum.UNKNOWN:
+        if not extracted_text or not extracted_text.strip():
+            requires_review = True
+            confidence = 0.0
+            if "Document text is empty." not in all_warnings:
+                all_warnings.append("No readable text could be extracted from this document.")
+        elif len(all_warnings) > 2 or doc_type == DocumentTypeEnum.UNKNOWN:
             requires_review = True
 
         return {

@@ -92,8 +92,10 @@ test("Backend Product, Document/GridFS, Repair, and AI APIs", async (t) => {
         success: true,
         document_type: "INVOICE",
         confidence: 0.92,
-        raw_text: `Extracted text from ${filename}`,
+        full_text: `Extracted text from ${filename}`,
         extracted_data: { merchant: "Acme Store", purchase_amount: 499 },
+        warnings: [],
+        errors: [],
       };
     },
     classifyDocument: async ({ text }) => ({
@@ -381,6 +383,62 @@ test("Backend Product, Document/GridFS, Repair, and AI APIs", async (t) => {
 
     await Product.deleteOne({ _id: product._id });
     await User.deleteMany({ _id: { $in: [alice._id, bob._id] } });
+  });
+
+  await t.test("Document upload without product -> extract persists full_text -> PATCH associates product", async () => {
+    const ts = Date.now();
+    const alice = await User.create({
+      name: "Alice OCR Flow",
+      email: `alice_ocr_${ts}@example.com`,
+      password: "password123",
+    });
+    const aliceCookie = makeCookie(alice._id);
+
+    const pdfBytes = Buffer.from("%PDF-1.4\n%%EOF\n");
+    const mp = buildMultipartBody({
+      filename: "pending_invoice.pdf",
+      contentType: "application/pdf",
+      buffer: pdfBytes,
+      fields: { title: "pending_invoice.pdf", type: "invoice" },
+    });
+
+    const uploadRes = await request("POST", "/api/documents", {
+      headers: {
+        Cookie: aliceCookie,
+        "Content-Type": `multipart/form-data; boundary=${mp.boundary}`,
+      },
+      rawBody: mp.body,
+    });
+    assert.strictEqual(uploadRes.status, 201);
+    const docId = uploadRes.body.data.document._id;
+
+    const extractRes = await request("POST", "/api/ai/extract", {
+      headers: { Cookie: aliceCookie },
+      body: { documentId: docId },
+    });
+    assert.strictEqual(extractRes.status, 200);
+    assert.strictEqual(extractRes.body.data.full_text, "Extracted text from pending_invoice.pdf");
+
+    const updatedDoc = await Document.findById(docId);
+    assert.strictEqual(updatedDoc.extractedText, "Extracted text from pending_invoice.pdf");
+    assert.strictEqual(updatedDoc.extractedData.merchant, "Acme Store");
+
+    const product = await Product.create({
+      user: alice._id,
+      name: "Associated Laptop",
+      category: "Electronics",
+    });
+
+    const patchRes = await request("PATCH", `/api/documents/${docId}`, {
+      headers: { Cookie: aliceCookie },
+      body: { productId: product._id.toString(), title: "Associated Laptop Invoice" },
+    });
+    assert.strictEqual(patchRes.status, 200);
+    assert.strictEqual(patchRes.body.data.document.product.toString(), product._id.toString());
+
+    await request("DELETE", `/api/documents/${docId}`, { headers: { Cookie: aliceCookie } });
+    await Product.deleteOne({ _id: product._id });
+    await User.deleteOne({ _id: alice._id });
   });
 
   await t.test("Repair CRUD and product ownership enforcement", async () => {

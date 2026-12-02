@@ -11,8 +11,17 @@ import {
   Sparkles,
   Trash2,
   Download,
+  RotateCw,
+  AlertTriangle,
+  CheckCircle2,
+  Loader2,
 } from 'lucide-react'
-import { documentsApi } from '../api/client'
+import { aiApi, documentsApi } from '../api/client'
+import {
+  BRAND_OPTIONS,
+  CATEGORY_OPTIONS,
+  mapExtractedFieldsToForm,
+} from '../utils/invoiceAutofill'
 
 // PRODUCT NAME BASED BRAND AND CATEGORY SUGGESTIONS
 const productRules = [
@@ -121,6 +130,9 @@ function MyProducts({
   const [showForm, setShowForm] = useState(false)
   const [mode, setMode] = useState('manual')
   const [invoice, setInvoice] = useState(null)
+  const [uploadedDocumentId, setUploadedDocumentId] = useState(null)
+  const [ocrStatus, setOcrStatus] = useState('idle') // idle | uploading | extracting | retrying | success | warning | failed
+  const [ocrMessage, setOcrMessage] = useState('')
   const [submitting, setSubmitting] = useState(false)
 
   const [formData, setFormData] = useState({
@@ -171,11 +183,105 @@ function MyProducts({
     })
   }, [products, search, filter])
 
+  async function runOcrExtraction(docId, isRetry = false) {
+    setOcrStatus(isRetry ? 'retrying' : 'extracting')
+    setOcrMessage('Reading invoice...')
+    try {
+      const result = await aiApi.extractByDocumentId(docId)
+      let filledCount = 0
+      let readable = false
+      setFormData((prev) => {
+        const mapped = mapExtractedFieldsToForm(result, prev)
+        filledCount = mapped.filledFields.length
+        readable = mapped.hasReadableText
+        return mapped.nextForm
+      })
+
+      if (!result || result.success === false || !readable) {
+        const errDetail =
+          (result?.errors && result.errors[0]) ||
+          (result?.warnings && result.warnings[0]) ||
+          'No readable text could be extracted from this invoice. You can retry OCR or enter details manually.'
+        setOcrStatus('failed')
+        setOcrMessage(errDetail)
+        return
+      }
+
+      if ((result.warnings && result.warnings.length > 0) || result.requires_review || filledCount === 0) {
+        setOcrStatus('warning')
+        setOcrMessage(
+          filledCount > 0
+            ? `Extracted ${filledCount} field(s) with warnings. Please review and complete any missing details.`
+            : 'Invoice text was read, but product fields could not be reliably identified. Please fill them manually.'
+        )
+        return
+      }
+
+      setOcrStatus('success')
+      setOcrMessage(`Invoice read successfully. Auto-filled ${filledCount} field(s).`)
+    } catch (err) {
+      setOcrStatus('failed')
+      setOcrMessage(
+        err.message || 'Could not read invoice. You can retry OCR or enter details manually.'
+      )
+    }
+  }
+
+  async function handleInvoiceSelect(file) {
+    setInvoice(file)
+    if (!file) {
+      setOcrStatus('idle')
+      setOcrMessage('')
+      return
+    }
+
+    if (uploadedDocumentId) {
+      documentsApi.remove(uploadedDocumentId).catch(() => {})
+      setUploadedDocumentId(null)
+    }
+
+    setOcrStatus('uploading')
+    setOcrMessage('Uploading invoice...')
+    try {
+      const body = new FormData()
+      body.append('file', file)
+      body.append('title', file.name || 'Invoice')
+      body.append('type', 'invoice')
+      const docRes = await documentsApi.upload(body)
+      const docId = docRes?.document?._id
+      if (!docId) {
+        throw new Error('Upload succeeded without a document ID.')
+      }
+      setUploadedDocumentId(docId)
+      await runOcrExtraction(docId, false)
+    } catch (err) {
+      setOcrStatus('failed')
+      setOcrMessage(
+        err.message || 'Invoice upload failed. Please try again or enter details manually.'
+      )
+    }
+  }
+
+  function handleCloseForm() {
+    if (uploadedDocumentId) {
+      documentsApi.remove(uploadedDocumentId).catch(() => {})
+      setUploadedDocumentId(null)
+    }
+    setInvoice(null)
+    setOcrStatus('idle')
+    setOcrMessage('')
+    setMode('manual')
+    setShowForm(false)
+  }
+
   async function handleSubmit(e) {
     e.preventDefault()
     if (submitting) return
+    if (ocrStatus === 'uploading' || ocrStatus === 'extracting' || ocrStatus === 'retrying') {
+      return
+    }
 
-    if (mode === 'invoice' && !invoice) {
+    if (mode === 'invoice' && !invoice && !uploadedDocumentId) {
       alert('Please upload your invoice first.')
       return
     }
@@ -247,7 +353,7 @@ function MyProducts({
 
     setSubmitting(true)
     try {
-      await onAddProduct(newProduct, invoice)
+      await onAddProduct(newProduct, invoice, uploadedDocumentId)
       setFormData({
         name: '',
         brand: '',
@@ -260,7 +366,10 @@ function MyProducts({
         warranty: '',
         warrantyCustom: '',
       })
+      setUploadedDocumentId(null)
       setInvoice(null)
+      setOcrStatus('idle')
+      setOcrMessage('')
       setMode('manual')
       setShowForm(false)
     } catch (err) {
@@ -522,7 +631,7 @@ function MyProducts({
               </div>
 
               <button
-                onClick={() => setShowForm(false)}
+                onClick={handleCloseForm}
                 className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"
                 aria-label="Close"
               >
@@ -576,18 +685,78 @@ function MyProducts({
                     </span>
 
                     <span className="mt-1 text-xs text-slate-500">
-                      PDF, JPG, JPEG or PNG
+                      PDF, JPG, JPEG, PNG or WEBP (max 10 MB)
                     </span>
 
                     <input
                       type="file"
-                      accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+                      accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp"
                       className="hidden"
                       onChange={(e) =>
-                        setInvoice(e.target.files[0] || null)
+                        handleInvoiceSelect(e.target.files[0] || null)
                       }
                     />
                   </label>
+
+                  {ocrStatus === 'idle' && (
+                    <p className="mt-2 text-xs text-slate-500">
+                      No invoice selected. Upload a file to auto-fill product details.
+                    </p>
+                  )}
+
+                  {(ocrStatus === 'uploading' ||
+                    ocrStatus === 'extracting' ||
+                    ocrStatus === 'retrying') && (
+                    <div className="mt-3 flex items-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2.5 text-sm font-medium text-blue-800">
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      <span>{ocrMessage}</span>
+                    </div>
+                  )}
+
+                  {ocrStatus === 'success' && (
+                    <div className="mt-3 flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-sm font-medium text-emerald-800">
+                      <CheckCircle2 className="h-4 w-4 shrink-0" />
+                      <span>{ocrMessage}</span>
+                    </div>
+                  )}
+
+                  {ocrStatus === 'warning' && (
+                    <div className="mt-3 flex items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-sm text-amber-900">
+                      <div className="flex items-center gap-2">
+                        <AlertTriangle className="h-4 w-4 shrink-0" />
+                        <span>{ocrMessage}</span>
+                      </div>
+                      {uploadedDocumentId && (
+                        <button
+                          type="button"
+                          onClick={() => runOcrExtraction(uploadedDocumentId, true)}
+                          className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-xs font-bold text-amber-900 hover:bg-amber-100"
+                        >
+                          <RotateCw className="h-3.5 w-3.5" />
+                          Retry OCR
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  {ocrStatus === 'failed' && (
+                    <div className="mt-3 flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-800">
+                      <div className="flex items-center gap-2">
+                        <AlertTriangle className="h-4 w-4 shrink-0" />
+                        <span>{ocrMessage}</span>
+                      </div>
+                      {uploadedDocumentId && (
+                        <button
+                          type="button"
+                          onClick={() => runOcrExtraction(uploadedDocumentId, true)}
+                          className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-red-300 bg-white px-2.5 py-1 text-xs font-bold text-red-800 hover:bg-red-100"
+                        >
+                          <RotateCw className="h-3.5 w-3.5" />
+                          Retry OCR
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -644,30 +813,7 @@ function MyProducts({
                   'Brand',
                   formData.brand,
                   'brand',
-                  [
-                    'Apple',
-                    'Samsung',
-                    'Sony',
-                    'LG',
-                    'Dell',
-                    'HP',
-                    'Lenovo',
-                    'Asus',
-                    'IFB',
-                    'Whirlpool',
-                    'Godrej',
-                    'JBL',
-                    'Boat',
-                    'Bose',
-                    'IKEA',
-                    'Wakefit',
-                    'Nike',
-                    'Adidas',
-                    'Puma',
-                    'Levis',
-                    'Other',
-                    'Unknown',
-                  ],
+                  BRAND_OPTIONS,
                   'brandCustom',
                   'Enter brand name'
                 )}
@@ -676,15 +822,7 @@ function MyProducts({
                   'Category',
                   formData.category,
                   'category',
-                  [
-                    'Electronics',
-                    'Home Appliances',
-                    'Furniture',
-                    'Fashion',
-                    'Accessories',
-                    'Other',
-                    'Unknown',
-                  ],
+                  CATEGORY_OPTIONS,
                   'categoryCustom',
                   'Enter category'
                 )}

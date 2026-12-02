@@ -101,13 +101,28 @@ const createAiController = ({
       });
 
       if (resolved.document && aiResult && aiResult.success) {
-        if (typeof aiResult.raw_text === "string") {
-          resolved.document.extractedText = aiResult.raw_text.slice(0, 50000);
+        const extractedText =
+          typeof aiResult.full_text === "string" && aiResult.full_text.trim() !== ""
+            ? aiResult.full_text
+            : typeof aiResult.raw_text === "string" && aiResult.raw_text.trim() !== ""
+            ? aiResult.raw_text
+            : null;
+
+        if (extractedText !== null) {
+          resolved.document.extractedText = extractedText.slice(0, 50000);
         }
-        if (aiResult.extracted_data) {
+
+        if (
+          aiResult.extracted_data &&
+          typeof aiResult.extracted_data === "object" &&
+          Object.keys(aiResult.extracted_data).length > 0
+        ) {
           resolved.document.extractedData = aiResult.extracted_data;
         }
-        await resolved.document.save();
+
+        if (extractedText !== null || (aiResult.extracted_data && Object.keys(aiResult.extracted_data).length > 0)) {
+          await resolved.document.save();
+        }
       }
 
       res.status(200).json({ success: true, data: aiResult });

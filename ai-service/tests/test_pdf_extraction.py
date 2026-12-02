@@ -50,3 +50,19 @@ def test_password_protected_pdf():
     assert res["is_encrypted"] is True
     assert len(res["errors"]) > 0
     assert "password-protected" in res["errors"][0].lower()
+
+
+def test_empty_scanned_pdf_requires_review():
+    from app.services.extraction_service import extraction_service
+
+    writer = pypdf.PdfWriter()
+    writer.add_blank_page(width=200, height=200)
+    buf = io.BytesIO()
+    writer.write(buf)
+
+    res = extraction_service.process_file_pipeline(buf.getvalue(), "blank_scan.pdf")
+    assert res["success"] is True
+    assert res["requires_review"] is True
+    assert res["confidence"] == 0.0
+    assert res["full_text"] == ""
+    assert any("No readable text" in w or "empty" in w.lower() for w in res["warnings"])
