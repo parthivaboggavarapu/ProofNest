@@ -32,6 +32,10 @@ const createAiRoutes = ({
     ProductModel,
     CredentialModel,
     encryptionKey: config && config.USER_AI_KEY_ENCRYPTION_KEY,
+    ocrEnabled:
+      config && typeof config.ENABLE_OCR === "boolean"
+        ? config.ENABLE_OCR
+        : config && config.NODE_ENV === "test",
     storage,
   });
 

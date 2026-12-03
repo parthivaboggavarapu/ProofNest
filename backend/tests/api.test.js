@@ -656,4 +656,328 @@ test("Backend Product, Document/GridFS, Repair, and AI APIs", async (t) => {
     assert.strictEqual(mockRes.body.error.code, "AI_SERVICE_TIMEOUT");
     assert.strictEqual(mockRes.body.error.message, "AI service request timed out");
   });
+
+  await t.test("AI chat loads all saved user products with warranty summary and respects ENABLE_OCR=false", async () => {
+    const ts = Date.now();
+    const alice = await User.create({
+      name: "Alice Portfolio",
+      email: `alice_portfolio_${ts}@example.com`,
+      password: "password123",
+    });
+    const bob = await User.create({
+      name: "Bob Portfolio",
+      email: `bob_portfolio_${ts}@example.com`,
+      password: "password123",
+    });
+    const aliceCookie = makeCookie(alice._id);
+
+    const bobCookie = makeCookie(bob._id);
+    await UserAiCredential.create([
+      {
+        user: alice._id,
+        provider: "openrouter",
+        ...encryptSecret("sk-or-v1-alice-portfolio-1111", config.USER_AI_KEY_ENCRYPTION_KEY),
+        lastFour: "1111",
+      },
+      {
+        user: bob._id,
+        provider: "openrouter",
+        ...encryptSecret("sk-or-v1-bob-portfolio-2222", config.USER_AI_KEY_ENCRYPTION_KEY),
+        lastFour: "2222",
+      },
+    ]);
+
+    // 1. User with 0 products gets empty portfolio summary
+    const emptyChat = await request("POST", "/api/ai/chat", {
+      headers: { Cookie: aliceCookie },
+      body: { message: "Summarize my saved products" },
+    });
+    assert.strictEqual(emptyChat.status, 200);
+    assert.deepStrictEqual(lastAiChatPayload.documentContext.products, []);
+    assert.strictEqual(lastAiChatPayload.documentContext.summary.totalProducts, 0);
+
+    // 2. Create manual products for Alice and an isolated product for Bob
+    const soonDate = new Date(Date.now() + 10 * 86400000);
+    const activeDate = new Date(Date.now() + 120 * 86400000);
+    const expiredDate = new Date(Date.now() - 10 * 86400000);
+
+    const p1Res = await request("POST", "/api/products", {
+      headers: { Cookie: aliceCookie },
+      body: {
+        name: "Sony Headphones",
+        brand: "Sony",
+        category: "Audio",
+        purchaseDate: "2025-01-10",
+        purchasePrice: 12000,
+        warrantyExpiry: soonDate.toISOString(),
+      },
+    });
+    assert.strictEqual(p1Res.status, 201);
+
+    const p2Res = await request("POST", "/api/products", {
+      headers: { Cookie: aliceCookie },
+      body: {
+        name: "LG Monitor",
+        brand: "LG",
+        category: "Electronics",
+        purchaseDate: "2025-02-01",
+        purchasePrice: 25000,
+        warrantyExpiry: activeDate.toISOString(),
+      },
+    });
+    assert.strictEqual(p2Res.status, 201);
+
+    await Product.create({
+      user: bob._id,
+      name: "Bob Private Laptop",
+      brand: "Apple",
+      category: "Laptops",
+      purchasePrice: 99000,
+      warrantyExpiry: expiredDate,
+    });
+
+    const portfolioChat = await request("POST", "/api/ai/chat", {
+      headers: { Cookie: aliceCookie },
+      body: { message: "Which warranties are expiring soon?" },
+    });
+    assert.strictEqual(portfolioChat.status, 200);
+    const ctx = lastAiChatPayload.documentContext;
+    assert.strictEqual(ctx.products.length, 2);
+    assert.ok(ctx.products.every((p) => p.name !== "Bob Private Laptop"));
+    assert.strictEqual(ctx.summary.totalProducts, 2);
+    assert.strictEqual(ctx.summary.totalPurchaseValue, 37000);
+    assert.strictEqual(ctx.summary.activeWarrantiesCount, 2);
+    assert.strictEqual(ctx.summary.expiringSoonCount, 1);
+    assert.strictEqual(ctx.summary.closestUpcomingExpiry.productName, "Sony Headphones");
+
+    // 3. Updating a product reflects immediately in subsequent chat context
+    await request("PATCH", `/api/products/${p2Res.body.data.product._id}`, {
+      headers: { Cookie: aliceCookie },
+      body: { purchasePrice: 30000 },
+    });
+    const updatedChat = await request("POST", "/api/ai/chat", {
+      headers: { Cookie: aliceCookie },
+      body: { message: "What is my total spending?" },
+    });
+    assert.strictEqual(updatedChat.status, 200);
+    assert.strictEqual(lastAiChatPayload.documentContext.summary.totalPurchaseValue, 42000);
+
+    // 3b. Bob cannot access Alice's products via chat (neither portfolio nor explicit productId)
+    const bobCrossRes = await request("POST", "/api/ai/chat", {
+      headers: { Cookie: bobCookie },
+      body: {
+        message: "What is Alice's product?",
+        productId: p1Res.body.data.product._id,
+      },
+    });
+    assert.strictEqual(bobCrossRes.status, 404);
+
+    const bobPortfolioChat = await request("POST", "/api/ai/chat", {
+      headers: { Cookie: bobCookie },
+      body: { message: "Summarize my products" },
+    });
+    assert.strictEqual(bobPortfolioChat.status, 200);
+    assert.strictEqual(lastAiChatPayload.documentContext.products.length, 1);
+    assert.strictEqual(lastAiChatPayload.documentContext.products[0].name, "Bob Private Laptop");
+
+    // 4. Portfolio context with >100 products computes complete summary & flags truncation
+    const {
+      createAiController,
+      buildUserProductPortfolioContext,
+    } = require("../controllers/aiController");
+    const manyProducts = Array.from({ length: 105 }, (_, i) => ({
+      _id: `id_${i}`,
+      name: `Product ${i}`,
+      purchasePrice: 100,
+    }));
+    const mockProductModel = {
+      find: () => ({
+        select: () => ({
+          sort: () => ({
+            lean: async () => manyProducts,
+          }),
+        }),
+      }),
+    };
+    const largePortfolio = await buildUserProductPortfolioContext(mockProductModel, "user_105", null);
+    assert.strictEqual(largePortfolio.products.length, 100);
+    assert.strictEqual(largePortfolio.summary.totalProducts, 105);
+    assert.strictEqual(largePortfolio.summary.includedProductsCount, 100);
+    assert.strictEqual(largePortfolio.summary.productsTruncated, true);
+    assert.strictEqual(largePortfolio.summary.totalPurchaseValue, 10500);
+
+    // 5. ENABLE_OCR defaults to false in development/production and blocks extractDocument
+    const { validateEnv } = require("../config/env");
+    const devEnv = validateEnv({
+      NODE_ENV: "development",
+      PORT: "5000",
+      MONGO_URI: "mongodb://127.0.0.1:27017/proofnest",
+      FRONTEND_URL: "http://localhost:5173",
+      SESSION_SECRET: "a".repeat(32),
+    });
+    assert.strictEqual(devEnv.ENABLE_OCR, false);
+
+    let aiClientCalled = false;
+    const disabledOcrController = createAiController({
+      aiClient: {
+        extractDocument: async () => {
+          aiClientCalled = true;
+          return { success: true };
+        },
+      },
+      ocrEnabled: false,
+    });
+    let nextErr = null;
+    await disabledOcrController.extractDocument(
+      { session: { userId: alice._id.toString() }, body: {} },
+      {},
+      (err) => {
+        nextErr = err;
+      }
+    );
+    assert.strictEqual(aiClientCalled, false);
+    assert.ok(nextErr);
+    assert.strictEqual(nextErr.statusCode, 503);
+    assert.strictEqual(nextErr.code, "OCR_DISABLED");
+
+    await Product.deleteMany({ user: { $in: [alice._id, bob._id] } });
+    await UserAiCredential.deleteMany({ user: { $in: [alice._id, bob._id] } });
+    await User.deleteMany({ _id: { $in: [alice._id, bob._id] } });
+  });
+
+  await t.test("Hybrid RAG retrieval aggregates Dell Laptop + Samsung Refrigerator, repairs, and documents with user isolation", async () => {
+    const ts = Date.now();
+    const alice = await User.create({
+      name: "Alice RAG",
+      email: `alice_rag_${ts}@example.com`,
+      password: "password123",
+    });
+    const bob = await User.create({
+      name: "Bob RAG",
+      email: `bob_rag_${ts}@example.com`,
+      password: "password123",
+    });
+    const aliceCookie = makeCookie(alice._id);
+
+    await UserAiCredential.create({
+      user: alice._id,
+      provider: "openrouter",
+      ...encryptSecret("sk-or-v1-alice-rag-test-1111", config.USER_AI_KEY_ENCRYPTION_KEY),
+      lastFour: "1111",
+    });
+
+    const laptop = await Product.create({
+      user: alice._id,
+      name: "Dell Laptop",
+      brand: "Dell",
+      category: "Electronics",
+      purchaseDate: new Date("2025-11-01"),
+      purchasePrice: 75000,
+      warrantyExpiry: new Date(Date.now() + 180 * 86400000),
+    });
+    const fridge = await Product.create({
+      user: alice._id,
+      name: "Samsung Refrigerator",
+      brand: "Samsung",
+      category: "Home Appliances",
+      purchaseDate: new Date("2025-12-01"),
+      purchasePrice: 50000,
+      warrantyExpiry: new Date(Date.now() + 10 * 86400000),
+    });
+    const bobProduct = await Product.create({
+      user: bob._id,
+      name: "Bob Secret TV",
+      brand: "Sony",
+      category: "Electronics",
+      purchasePrice: 95000,
+    });
+
+    await Repair.create([
+      {
+        user: alice._id,
+        product: laptop._id,
+        issue: "Keyboard key replacement",
+        repairCost: 2500,
+        repairDate: new Date("2026-01-10"),
+        status: "completed",
+      },
+      {
+        user: alice._id,
+        product: fridge._id,
+        issue: "Door seal alignment",
+        repairCost: 1500,
+        repairDate: new Date("2026-02-15"),
+        status: "completed",
+      },
+      {
+        user: bob._id,
+        product: bobProduct._id,
+        issue: "Bob Secret Repair",
+        repairCost: 9999,
+      },
+    ]);
+
+    await Document.create([
+      {
+        user: alice._id,
+        product: fridge._id,
+        title: "Samsung Refrigerator Invoice",
+        type: "invoice",
+        fileName: "fridge-invoice.pdf",
+        extractedText: "",
+      },
+      {
+        user: bob._id,
+        product: bobProduct._id,
+        title: "Bob Secret Invoice",
+        type: "invoice",
+        fileName: "bob.pdf",
+        extractedText: "Secret Bob text",
+      },
+    ]);
+
+    const res = await request("POST", "/api/ai/chat", {
+      headers: { Cookie: aliceCookie },
+      body: { message: "What is the total amount spent on repairs?" },
+    });
+    assert.strictEqual(res.status, 200);
+
+    const ctx = lastAiChatPayload.documentContext;
+    assert.strictEqual(ctx.summary.totalProducts, 2);
+    assert.strictEqual(ctx.summary.totalPurchaseValue, 125000);
+    assert.strictEqual(ctx.summary.totalRepairCost, 4000);
+    assert.strictEqual(ctx.summary.totalRepairsCount, 2);
+    assert.strictEqual(ctx.summary.mostExpensiveProduct.name, "Dell Laptop");
+    assert.strictEqual(ctx.summary.closestUpcomingExpiry.productName, "Samsung Refrigerator");
+    assert.strictEqual(ctx.summary.latestRepair.issue, "Door seal alignment");
+    assert.strictEqual(ctx.documents.length, 1);
+    assert.strictEqual(ctx.documents[0].title, "Samsung Refrigerator Invoice");
+    assert.strictEqual(ctx.documents[0].hasSearchableText, false);
+    assert.ok(ctx.products.every((p) => p.name !== "Bob Secret TV"));
+    assert.ok(ctx.repairs.every((r) => r.issue !== "Bob Secret Repair"));
+    assert.ok(Array.isArray(ctx.retrievalSources) && ctx.retrievalSources.length > 0);
+
+    // Focused productId scopes products/repairs and classifies "total amount in repair's" as PRODUCT_REPAIR_HISTORY
+    const focusedRes = await request("POST", "/api/ai/chat", {
+      headers: { Cookie: aliceCookie },
+      body: {
+        message: "total amount in repair's",
+        productId: fridge._id.toString(),
+      },
+    });
+    assert.strictEqual(focusedRes.status, 200);
+    const focusedCtx = lastAiChatPayload.documentContext;
+    assert.strictEqual(focusedCtx.focusedProductId, fridge._id.toString());
+    assert.strictEqual(focusedCtx.queryAnalysis.primaryIntent, "PRODUCT_REPAIR_HISTORY");
+    assert.strictEqual(focusedCtx.products.length, 1);
+    assert.strictEqual(focusedCtx.products[0].name, "Samsung Refrigerator");
+    assert.strictEqual(focusedCtx.repairs.length, 1);
+    assert.strictEqual(focusedCtx.repairs[0].repairCost, 1500);
+
+    await Document.deleteMany({ user: { $in: [alice._id, bob._id] } });
+    await Repair.deleteMany({ user: { $in: [alice._id, bob._id] } });
+    await Product.deleteMany({ user: { $in: [alice._id, bob._id] } });
+    await UserAiCredential.deleteMany({ user: alice._id });
+    await User.deleteMany({ _id: { $in: [alice._id, bob._id] } });
+  });
 });

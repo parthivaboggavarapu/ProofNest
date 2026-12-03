@@ -181,3 +181,394 @@ def test_chat_question_show_all(client, sample_document_context):
     assert "INFINITY TECHNOLOGIES" in reply
     assert "1066" in reply
     assert "37AGPPV3641K1ZO" in reply
+
+
+def test_chat_portfolio_questions(client):
+    """Portfolio chat answers warranty, spending, and specific product queries from saved products."""
+    portfolio_context = {
+        "products": [
+            {
+                "id": "p1",
+                "name": "Sony WH-1000XM5",
+                "brand": "Sony",
+                "category": "Audio",
+                "purchaseDate": "2026-01-15",
+                "purchasePrice": 29990,
+                "warrantyExpiry": "2026-12-20",
+                "warrantyStatus": "expiring_soon",
+                "daysRemaining": 17,
+            },
+            {
+                "id": "p2",
+                "name": "LG Monitor",
+                "brand": "LG",
+                "category": "Electronics",
+                "purchaseDate": "2025-05-10",
+                "purchasePrice": 24000,
+                "warrantyExpiry": "2027-05-10",
+                "warrantyStatus": "active",
+                "daysRemaining": 158,
+            },
+        ],
+        "summary": {
+            "totalProducts": 2,
+            "totalPurchaseValue": 53990,
+            "activeWarrantiesCount": 2,
+            "expiringSoonCount": 1,
+            "expiredCount": 0,
+            "noWarrantyCount": 0,
+            "closestUpcomingExpiry": {
+                "productName": "Sony WH-1000XM5",
+                "warrantyExpiry": "2026-12-20",
+                "daysRemaining": 17,
+            },
+        },
+    }
+
+    res_warranty = client.post("/ai/chat", json={
+        "message": "Which warranties are expiring soon?",
+        "document_context": portfolio_context,
+    })
+    assert res_warranty.status_code == 200
+    assert "Sony WH-1000XM5" in res_warranty.json()["reply"]
+    assert "17 days" in res_warranty.json()["reply"]
+
+    res_spend = client.post("/ai/chat", json={
+        "message": "What is my total product spending?",
+        "document_context": portfolio_context,
+    })
+    assert res_spend.status_code == 200
+    assert "53,990" in res_spend.json()["reply"]
+
+    res_empty = client.post("/ai/chat", json={
+        "message": "Summarize all my saved products",
+        "document_context": {"products": [], "summary": {"totalProducts": 0}},
+    })
+    assert res_empty.status_code == 200
+    assert "don't have any saved products" in res_empty.json()["reply"]
+
+    res_truncated = client.post("/ai/chat", json={
+        "message": "List my saved products",
+        "document_context": {
+            "products": portfolio_context["products"],
+            "summary": {
+                "totalProducts": 105,
+                "includedProductsCount": 100,
+                "productsTruncated": True,
+            },
+        },
+    })
+    assert res_truncated.status_code == 200
+    assert "105" in res_truncated.json()["reply"]
+    assert "100 most recent" in res_truncated.json()["reply"]
+
+    res_repairs = client.post("/ai/chat", json={
+        "message": "total how much with repaires",
+        "document_context": {
+            "products": [
+                {
+                    "id": "p1",
+                    "name": "refrigrator",
+                    "brand": "LG",
+                    "category": "Home Appliances",
+                    "purchasePrice": 50000,
+                    "warrantyStatus": "active",
+                    "totalRepairCost": 3500,
+                    "repairs": [
+                        {"issue": "Compressor gas refill", "repairCost": 3500, "status": "completed"}
+                    ],
+                }
+            ],
+            "summary": {
+                "totalProducts": 1,
+                "totalPurchaseValue": 50000,
+                "totalRepairsCount": 1,
+                "totalRepairCost": 3500,
+                "totalCombinedCost": 53500,
+            },
+        },
+    })
+    assert res_repairs.status_code == 200
+    assert "53,500.00" in res_repairs.json()["reply"]
+    assert "Compressor gas refill" in res_repairs.json()["reply"]
+
+
+def test_rag_mandatory_8_question_conversation(client):
+    """Mandatory 8-question regression suite for Dell Laptop + Samsung Refrigerator + Repairs + Invoice."""
+    rag_context = {
+        "ocrDisabled": True,
+        "products": [
+            {
+                "id": "p_laptop",
+                "name": "Dell Laptop",
+                "brand": "Dell",
+                "category": "Electronics",
+                "purchaseDate": "2025-11-01",
+                "purchasePrice": 75000,
+                "warrantyExpiry": "2026-11-01",
+                "warrantyStatus": "active",
+                "daysRemaining": 180,
+                "repairCount": 1,
+                "totalRepairCost": 2500,
+                "repairs": [
+                    {
+                        "id": "r1",
+                        "productName": "Dell Laptop",
+                        "issue": "Keyboard key replacement",
+                        "repairCost": 2500,
+                        "repairDate": "2026-01-10",
+                        "status": "completed",
+                    }
+                ],
+                "documentCount": 0,
+            },
+            {
+                "id": "p_fridge",
+                "name": "Samsung Refrigerator",
+                "brand": "Samsung",
+                "category": "Home Appliances",
+                "purchaseDate": "2025-12-01",
+                "purchasePrice": 50000,
+                "warrantyExpiry": "2026-12-14",
+                "warrantyStatus": "expiring_soon",
+                "daysRemaining": 10,
+                "repairCount": 1,
+                "totalRepairCost": 1500,
+                "repairs": [
+                    {
+                        "id": "r2",
+                        "productName": "Samsung Refrigerator",
+                        "issue": "Door seal alignment",
+                        "repairCost": 1500,
+                        "repairDate": "2026-02-15",
+                        "status": "completed",
+                    }
+                ],
+                "documentCount": 1,
+            },
+        ],
+        "repairs": [
+            {
+                "id": "r2",
+                "productId": "p_fridge",
+                "productName": "Samsung Refrigerator",
+                "issue": "Door seal alignment",
+                "repairCost": 1500,
+                "repairDate": "2026-02-15",
+                "status": "completed",
+            },
+            {
+                "id": "r1",
+                "productId": "p_laptop",
+                "productName": "Dell Laptop",
+                "issue": "Keyboard key replacement",
+                "repairCost": 2500,
+                "repairDate": "2026-01-10",
+                "status": "completed",
+            },
+        ],
+        "documents": [
+            {
+                "id": "d1",
+                "productId": "p_fridge",
+                "productName": "Samsung Refrigerator",
+                "title": "Samsung Refrigerator Invoice",
+                "type": "invoice",
+                "fileName": "fridge-invoice.pdf",
+                "hasSearchableText": False,
+                "snippet": "",
+            }
+        ],
+        "retrievalSources": [
+            {"type": "product", "id": "p_laptop", "label": "Dell Laptop product record"},
+            {"type": "product", "id": "p_fridge", "label": "Samsung Refrigerator product record"},
+        ],
+        "summary": {
+            "totalProducts": 2,
+            "totalPurchaseValue": 125000,
+            "pricedProductsCount": 2,
+            "mostExpensiveProduct": {"id": "p_laptop", "name": "Dell Laptop", "purchasePrice": 75000},
+            "totalRepairsCount": 2,
+            "totalRepairCost": 4000,
+            "totalCombinedCost": 129000,
+            "latestRepair": {
+                "productName": "Samsung Refrigerator",
+                "issue": "Door seal alignment",
+                "repairCost": 1500,
+                "repairDate": "2026-02-15",
+                "status": "completed",
+            },
+            "activeWarrantiesCount": 2,
+            "expiringSoonCount": 1,
+            "expiredCount": 0,
+            "noWarrantyCount": 0,
+            "closestUpcomingExpiry": {
+                "productId": "p_fridge",
+                "productName": "Samsung Refrigerator",
+                "warrantyExpiry": "2026-12-14",
+                "daysRemaining": 10,
+            },
+        },
+    }
+
+    # Q1: Show my products.
+    r1 = client.post("/ai/chat", json={"message": "Show my products.", "document_context": rag_context})
+    assert r1.status_code == 200
+    assert "Dell Laptop" in r1.json()["reply"]
+    assert "Samsung Refrigerator" in r1.json()["reply"]
+
+    # Q2: Calculate my purchase value.
+    r2 = client.post("/ai/chat", json={"message": "Calculate my purchase value.", "document_context": rag_context})
+    assert r2.status_code == 200
+    assert "125,000.00" in r2.json()["reply"]
+
+    # Q3: What is the total amount spent on repairs?
+    r3 = client.post("/ai/chat", json={"message": "What is the total amount spent on repairs?", "document_context": rag_context})
+    assert r3.status_code == 200
+    assert "4,000.00" in r3.json()["reply"]
+    assert "Purchase Summary" not in r3.json()["reply"]
+
+    # Q4: Which product cost the most?
+    r4 = client.post("/ai/chat", json={"message": "Which product cost the most?", "document_context": rag_context})
+    assert r4.status_code == 200
+    assert "Dell Laptop" in r4.json()["reply"]
+    assert "75,000.00" in r4.json()["reply"]
+
+    # Q5: Which warranty expires next?
+    r5 = client.post("/ai/chat", json={"message": "Which warranty expires next?", "document_context": rag_context})
+    assert r5.status_code == 200
+    assert "Samsung Refrigerator" in r5.json()["reply"]
+
+    # Q6: What was my last repair?
+    r6 = client.post("/ai/chat", json={"message": "What was my last repair?", "document_context": rag_context})
+    assert r6.status_code == 200
+    assert "Door seal alignment" in r6.json()["reply"]
+    assert "1,500.00" in r6.json()["reply"]
+
+    # Q7: How much did I spend on laptop repairs?
+    r7 = client.post("/ai/chat", json={"message": "How much did I spend on laptop repairs?", "document_context": rag_context})
+    assert r7.status_code == 200
+    assert "Dell Laptop" in r7.json()["reply"]
+    assert "2,500.00" in r7.json()["reply"]
+
+    # Q8: Show me the invoice for my refrigerator.
+    r8 = client.post("/ai/chat", json={"message": "Show me the invoice for my refrigerator.", "document_context": rag_context})
+    assert r8.status_code == 200
+    assert "Samsung Refrigerator Invoice" in r8.json()["reply"]
+    assert "not currently searchable" in r8.json()["reply"]
+
+
+def test_rag_openrouter_llm_grounded_generation_and_fallback_on_error(client, monkeypatch):
+    """Verifies OpenRouter BYOK LLM generation path and honest fallback when provider fails."""
+    from app.services.openrouter_service import openrouter_service
+
+    ctx = {
+        "products": [{"id": "p1", "name": "Dell Laptop", "purchasePrice": 75000, "warrantyStatus": "active"}],
+        "retrievalSources": [{"type": "product", "id": "p1", "label": "Dell Laptop product record"}],
+        "summary": {"totalProducts": 1, "totalPurchaseValue": 75000},
+    }
+
+    monkeypatch.setattr(
+        openrouter_service,
+        "generate_chat_completion",
+        lambda **kwargs: {"success": True, "content": "Your Dell Laptop cost INR 75,000.", "model_used": "openrouter/auto"},
+    )
+    res_llm = client.post(
+        "/ai/chat",
+        headers={"X-User-OpenRouter-Key": "sk-or-v1-mocked-valid-key-123456"},
+        json={"message": "What did my laptop cost?", "document_context": ctx},
+    )
+    assert res_llm.status_code == 200
+    assert res_llm.json()["provider_status"] == "llm"
+    assert res_llm.json()["used_fallback"] is False
+    assert "Dell Laptop product record" in res_llm.json()["sources"]
+
+    monkeypatch.setattr(
+        openrouter_service,
+        "generate_chat_completion",
+        lambda **kwargs: {"success": False, "content": None, "error": "OpenRouter rate limit reached (HTTP 429)."},
+    )
+    res_fb = client.post(
+        "/ai/chat",
+        headers={"X-User-OpenRouter-Key": "sk-or-v1-mocked-valid-key-123456"},
+        json={"message": "What did my laptop cost?", "document_context": ctx},
+    )
+    assert res_fb.status_code == 200
+    assert res_fb.json()["provider_status"] == "fallback"
+    assert res_fb.json()["used_fallback"] is True
+    assert any("429" in w for w in res_fb.json()["warnings"])
+
+
+def test_rag_focused_product_repair_and_wording_variations(client):
+    """Exact reproduction: Focus Scope = Specific Product (refrigerator) + 'total amount in repair\\'s' + variations."""
+    no_repair_ctx = {
+        "focusedProductId": "p_fridge",
+        "products": [
+            {
+                "id": "p_fridge",
+                "name": "refrigerator",
+                "brand": "LG",
+                "category": "Home Appliances",
+                "purchasePrice": 50000,
+                "warrantyStatus": "active",
+                "repairCount": 0,
+                "totalRepairCost": 0,
+                "repairs": [],
+            }
+        ],
+        "repairs": [],
+        "summary": {
+            "totalProducts": 1,
+            "totalPurchaseValue": 50000,
+            "totalRepairsCount": 0,
+            "totalRepairCost": 0,
+        },
+    }
+
+    res_no_rep = client.post("/ai/chat", json={
+        "message": "total amount in repair's",
+        "document_context": no_repair_ctx,
+    })
+    assert res_no_rep.status_code == 200
+    assert "No repair records have been recorded for this product in ProofNest yet" in res_no_rep.json()["reply"]
+    assert "Purchase Summary" not in res_no_rep.json()["reply"]
+
+    with_repair_ctx = {
+        "focusedProductId": "p_fridge",
+        "products": [
+            {
+                "id": "p_fridge",
+                "name": "refrigerator",
+                "brand": "LG",
+                "category": "Home Appliances",
+                "purchasePrice": 50000,
+                "warrantyStatus": "active",
+                "repairCount": 1,
+                "totalRepairCost": 2200,
+                "repairs": [
+                    {"id": "r1", "issue": "Thermostat fix", "repairCost": 2200, "status": "completed"}
+                ],
+            }
+        ],
+        "repairs": [
+            {"id": "r1", "productId": "p_fridge", "productName": "refrigerator", "issue": "Thermostat fix", "repairCost": 2200, "status": "completed"}
+        ],
+        "summary": {
+            "totalProducts": 1,
+            "totalPurchaseValue": 50000,
+            "totalRepairsCount": 1,
+            "totalRepairCost": 2200,
+        },
+    }
+
+    for phrase in [
+        "total amount in repair's",
+        "repairing cost",
+        "amount spent on repairs",
+        "total repairs",
+        "repair expenditure",
+    ]:
+        r = client.post("/ai/chat", json={"message": phrase, "document_context": with_repair_ctx})
+        assert r.status_code == 200
+        assert "2,200.00" in r.json()["reply"], f"Failed for phrase: {phrase}"
+        assert "Purchase Summary" not in r.json()["reply"]

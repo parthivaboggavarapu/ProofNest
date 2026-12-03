@@ -1,7 +1,7 @@
-
 import { useState } from 'react'
-import { ShieldCheck, Eye, EyeOff, User, Mail, Lock } from 'lucide-react'
+import { ArrowLeft, Eye, EyeOff, Lock, Mail, User } from 'lucide-react'
 import { authApi } from '../api/client'
+import { ProofNestLogo } from '../components/ProofNestLogo'
 
 function Signup({ onNavigate, onAuthSuccess }) {
   const [showPassword, setShowPassword] = useState(false)
@@ -68,167 +68,169 @@ function Signup({ onNavigate, onAuthSuccess }) {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-slate-50 px-5 py-12">
+    <div className="flex min-h-screen flex-col justify-between bg-[#F7F7F2] px-5 py-8">
+      <div className="mx-auto flex w-full max-w-md items-center justify-between">
+        <button
+          type="button"
+          onClick={() => onNavigate('home')}
+          className="inline-flex items-center gap-2 rounded-xl border-2 border-[#171717] bg-white px-3.5 py-2 text-xs font-bold text-[#171717] transition hover:bg-[#ECEDE8]"
+        >
+          <ArrowLeft className="h-4 w-4" />
+          Back to Home
+        </button>
+        <ProofNestLogo size="sm" />
+      </div>
 
-      <div className="w-full max-w-md rounded-3xl border border-slate-200 bg-white p-8 shadow-xl">
-
-        {/* LOGO AND HEADING */}
-        <div className="mb-7 text-center">
-          <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-900">
-            <ShieldCheck className="h-8 w-8 text-white" />
-          </div>
-
-          <h1 className="text-3xl font-extrabold text-emerald-950">
+      <div className="mx-auto my-8 w-full max-w-md pn-card p-7 sm:p-9 pn-animate-in">
+        <div className="mb-7">
+          <span className="inline-block rounded-lg border border-[#171717] bg-[#B8FF3B] px-3 py-1 text-xs font-bold uppercase tracking-wider">
+            New Vault
+          </span>
+          <h1 className="mt-4 font-display text-3xl font-bold text-[#171717]">
             Create Account
           </h1>
-
-          <p className="mt-2 text-sm text-slate-500">
-            Start organizing your purchases with ProofNest.
+          <p className="mt-1.5 text-sm text-[#666666]">
+            Start organizing your purchases and warranties with ProofNest.
           </p>
         </div>
 
-        {/* SIGNUP FORM */}
-        <form onSubmit={handleSubmit} className="space-y-5">
-
-          {/* FULL NAME */}
+        <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="mb-2 block text-sm font-semibold text-slate-700">
+            <label
+              htmlFor="signup-name"
+              className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-[#171717]"
+            >
               Full Name
             </label>
-
-            <div className="flex items-center gap-3 rounded-xl border border-slate-200 px-4">
-              <User className="h-5 w-5 text-slate-400" />
-
+            <div className="flex items-center gap-3 rounded-xl border-2 border-[#171717] bg-white px-3.5 focus-within:ring-2 focus-within:ring-[#B8FF3B]">
+              <User className="h-4 w-4 shrink-0 text-[#666666]" />
               <input
+                id="signup-name"
                 type="text"
                 name="name"
                 value={formData.name}
                 onChange={handleChange}
                 placeholder="Enter your name"
-                className="w-full py-3 outline-none"
+                className="w-full bg-transparent py-3 text-sm outline-none"
                 required
               />
             </div>
           </div>
 
-          {/* EMAIL */}
           <div>
-            <label className="mb-2 block text-sm font-semibold text-slate-700">
+            <label
+              htmlFor="signup-email"
+              className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-[#171717]"
+            >
               Email Address
             </label>
-
-            <div className="flex items-center gap-3 rounded-xl border border-slate-200 px-4">
-              <Mail className="h-5 w-5 text-slate-400" />
-
+            <div className="flex items-center gap-3 rounded-xl border-2 border-[#171717] bg-white px-3.5 focus-within:ring-2 focus-within:ring-[#B8FF3B]">
+              <Mail className="h-4 w-4 shrink-0 text-[#666666]" />
               <input
+                id="signup-email"
                 type="email"
                 name="email"
                 value={formData.email}
                 onChange={handleChange}
                 placeholder="you@example.com"
-                className="w-full py-3 outline-none"
+                className="w-full bg-transparent py-3 text-sm outline-none"
                 required
               />
             </div>
           </div>
 
-          {/* PASSWORD */}
           <div>
-            <label className="mb-2 block text-sm font-semibold text-slate-700">
+            <label
+              htmlFor="signup-password"
+              className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-[#171717]"
+            >
               Password
             </label>
-
-            <div className="flex items-center gap-3 rounded-xl border border-slate-200 px-4">
-              <Lock className="h-5 w-5 text-slate-400" />
-
+            <div className="flex items-center gap-3 rounded-xl border-2 border-[#171717] bg-white px-3.5 focus-within:ring-2 focus-within:ring-[#B8FF3B]">
+              <Lock className="h-4 w-4 shrink-0 text-[#666666]" />
               <input
+                id="signup-password"
                 type={showPassword ? 'text' : 'password'}
                 name="password"
                 value={formData.password}
                 onChange={handleChange}
                 placeholder="Minimum 8 characters"
-                className="w-full py-3 outline-none"
+                className="w-full bg-transparent py-3 text-sm outline-none"
                 required
               />
-
               <button
                 type="button"
                 onClick={() => setShowPassword(!showPassword)}
-                className="text-slate-400"
-                aria-label="Toggle password visibility"
+                className="text-[#666666] hover:text-[#171717]"
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
               >
-                {showPassword ? <EyeOff /> : <Eye />}
+                {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>
             </div>
           </div>
 
-          {/* CONFIRM PASSWORD */}
           <div>
-            <label className="mb-2 block text-sm font-semibold text-slate-700">
+            <label
+              htmlFor="signup-confirm"
+              className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-[#171717]"
+            >
               Confirm Password
             </label>
-
-            <div className="flex items-center gap-3 rounded-xl border border-slate-200 px-4">
-              <Lock className="h-5 w-5 text-slate-400" />
-
+            <div className="flex items-center gap-3 rounded-xl border-2 border-[#171717] bg-white px-3.5 focus-within:ring-2 focus-within:ring-[#B8FF3B]">
+              <Lock className="h-4 w-4 shrink-0 text-[#666666]" />
               <input
+                id="signup-confirm"
                 type={showConfirmPassword ? 'text' : 'password'}
                 name="confirmPassword"
                 value={formData.confirmPassword}
                 onChange={handleChange}
-                placeholder="Re-enter your password"
-                className="w-full py-3 outline-none"
+                placeholder="Re-enter password"
+                className="w-full bg-transparent py-3 text-sm outline-none"
                 required
               />
-
               <button
                 type="button"
                 onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                className="text-slate-400"
-                aria-label="Toggle confirm password visibility"
+                className="text-[#666666] hover:text-[#171717]"
+                aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
               >
-                {showConfirmPassword ? <EyeOff /> : <Eye />}
+                {showConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>
             </div>
           </div>
 
-          {/* VALIDATION MESSAGE */}
           {message && (
-            <p className="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800">
+            <div
+              role="alert"
+              className="rounded-xl border-2 border-[#171717] bg-red-50 p-3 text-sm font-medium text-red-800"
+            >
               {message}
-            </p>
+            </div>
           )}
 
-          {/* SUBMIT */}
           <button
             type="submit"
             disabled={submitting}
-            className="w-full rounded-xl bg-emerald-900 py-3.5 font-bold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
+            className="pn-btn-lime w-full rounded-xl py-3.5 text-sm disabled:cursor-not-allowed disabled:opacity-60"
           >
             {submitting ? 'Creating Account...' : 'Create Account'}
           </button>
-
         </form>
 
-        {/* LOGIN LINK */}
-        <p className="mt-7 text-center text-sm text-slate-500">
+        <p className="mt-7 text-center text-sm text-[#666666]">
           Already have an account?{' '}
           <button
+            type="button"
             onClick={() => onNavigate('login')}
-            className="font-bold text-emerald-800 hover:underline"
+            className="font-bold text-[#171717] underline decoration-[#B8FF3B] decoration-2 underline-offset-4"
           >
-            Log In
+            Log in
           </button>
         </p>
+      </div>
 
-        {/* HOME LINK */}
-        <button
-          onClick={() => onNavigate('home')}
-          className="mt-4 w-full text-center text-sm text-slate-500 hover:text-emerald-800"
-        >
-          ← Back to Home
-        </button>
-
+      <div className="text-center text-xs text-[#666666]">
+        ProofNest — Every product. Every warranty. One place.
       </div>
     </div>
   )

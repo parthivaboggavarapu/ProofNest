@@ -1,29 +1,33 @@
-
 import { useMemo, useState } from 'react'
 import {
+  AlertTriangle,
+  CalendarDays,
+  CheckCircle2,
+  Download,
+  Edit3,
+  Eye,
+  FileText,
+  Loader2,
   Package,
   Plus,
+  RotateCw,
   Search,
-  Upload,
-  X,
-  CalendarDays,
   ShieldCheck,
   Sparkles,
   Trash2,
-  Download,
-  RotateCw,
-  AlertTriangle,
-  CheckCircle2,
-  Loader2,
+  Upload,
+  Wrench,
+  X,
 } from 'lucide-react'
 import { aiApi, documentsApi } from '../api/client'
+import { IS_OCR_ENABLED } from '../utils/features'
 import {
   BRAND_OPTIONS,
   CATEGORY_OPTIONS,
   mapExtractedFieldsToForm,
 } from '../utils/invoiceAutofill'
+import { evaluateWarrantyStatus, toCalendarDateKey } from '../utils/warrantyDate'
 
-// PRODUCT NAME BASED BRAND AND CATEGORY SUGGESTIONS
 const productRules = [
   {
     keywords: ['iphone', 'ipad', 'macbook', 'airpods', 'apple watch'],
@@ -95,319 +99,340 @@ const generalProductRules = [
   },
 ]
 
+const PRODUCT_TYPES = [
+  'Smartphone',
+  'Laptop',
+  'Television',
+  'Headphones',
+  'Refrigerator',
+  'Washing Machine',
+  'Watch',
+  'Furniture',
+  'Other',
+]
+
+const WARRANTY_OPTIONS = [
+  'No',
+  '6 Months',
+  '1 Year',
+  '2 Years',
+  '3 Years',
+  'Other',
+]
+
 function getProductSuggestions(productName) {
   const name = productName.toLowerCase().trim()
-
-  if (name.length < 2) {
-    return { brands: [], category: '' }
-  }
-
+  if (name.length < 2) return { brands: [], category: '' }
   const allRules = [...productRules, ...generalProductRules]
-
   const matchedRule = allRules.find((rule) =>
     rule.keywords.some((keyword) => name.includes(keyword))
   )
+  return matchedRule
+    ? { brands: matchedRule.brands, category: matchedRule.category }
+    : { brands: [], category: '' }
+}
 
-  if (matchedRule) {
-    return {
-      brands: matchedRule.brands,
-      category: matchedRule.category,
-    }
-  }
-
-  return { brands: [], category: '' }
+const EMPTY_FORM = {
+  name: '',
+  brand: '',
+  brandCustom: '',
+  category: '',
+  categoryCustom: '',
+  productType: '',
+  typeCustom: '',
+  purchaseDate: '',
+  purchasePrice: '',
+  warranty: '',
+  warrantyCustom: '',
+  warrantyExpiry: '',
 }
 
 function MyProducts({
-  products,
+  products = [],
   documents = [],
+  repairs = [],
   onAddProduct,
+  onEditProduct,
   onDeleteProduct,
   onDeleteDocument,
+  onOpenAiAssistant,
 }) {
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState('All')
+  const [sortBy, setSortBy] = useState('newest')
   const [showForm, setShowForm] = useState(false)
+  const [editingProduct, setEditingProduct] = useState(null)
+  const [detailProduct, setDetailProduct] = useState(null)
+  const [deleteTarget, setDeleteTarget] = useState(null)
   const [mode, setMode] = useState('manual')
   const [invoice, setInvoice] = useState(null)
   const [uploadedDocumentId, setUploadedDocumentId] = useState(null)
-  const [ocrStatus, setOcrStatus] = useState('idle') // idle | uploading | extracting | retrying | success | warning | failed
+  const [ocrStatus, setOcrStatus] = useState('idle')
   const [ocrMessage, setOcrMessage] = useState('')
+  const [formError, setFormError] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  const [formData, setFormData] = useState(EMPTY_FORM)
 
-  const [formData, setFormData] = useState({
-    name: '',
-    brand: '',
-    brandCustom: '',
-    category: '',
-    categoryCustom: '',
-    productType: '',
-    typeCustom: '',
-    purchaseDate: '',
-    purchasePrice: '',
-    warranty: '',
-    warrantyCustom: '',
-  })
-
-  // GET BRAND AND CATEGORY SUGGESTIONS
   const suggestions = getProductSuggestions(formData.name)
 
-  function selectBrandSuggestion(brand) {
-    setFormData((previous) => ({
-      ...previous,
-      brand,
-      brandCustom: '',
-    }))
-  }
-
-  function selectCategorySuggestion(category) {
-    setFormData((previous) => ({
-      ...previous,
-      category,
-      categoryCustom: '',
-    }))
-  }
-
   const filteredProducts = useMemo(() => {
-    return products.filter((product) => {
-      const searchText = search.toLowerCase()
-
+    const searchText = search.toLowerCase().trim()
+    const list = products.filter((product) => {
       const matchesSearch =
+        !searchText ||
         (product.name || '').toLowerCase().includes(searchText) ||
         (product.category || '').toLowerCase().includes(searchText) ||
         (product.brand || '').toLowerCase().includes(searchText)
 
-      const matchesFilter =
-        filter === 'All' || product.status === filter
-
+      const matchesFilter = filter === 'All' || product.status === filter
       return matchesSearch && matchesFilter
     })
-  }, [products, search, filter])
 
-  async function runOcrExtraction(docId, isRetry = false) {
+    if (sortBy === 'name') {
+      return [...list].sort((a, b) => (a.name || '').localeCompare(b.name || ''))
+    }
+    if (sortBy === 'expiry') {
+      return [...list].sort((a, b) => {
+        const da = a.warrantyExpiry ? new Date(a.warrantyExpiry).getTime() : Infinity
+        const db = b.warrantyExpiry ? new Date(b.warrantyExpiry).getTime() : Infinity
+        return da - db
+      })
+    }
+    return list
+  }, [products, search, filter, sortBy])
+
+  const resetModalState = () => {
+    setShowForm(false)
+    setEditingProduct(null)
+    setFormData(EMPTY_FORM)
+    setInvoice(null)
+    setUploadedDocumentId(null)
+    setOcrStatus('idle')
+    setOcrMessage('')
+    setFormError('')
+    setMode('manual')
+  }
+
+  const openAddModal = () => {
+    resetModalState()
+    setShowForm(true)
+  }
+
+  const openEditModal = (product) => {
+    resetModalState()
+    setEditingProduct(product)
+    const brandInList = BRAND_OPTIONS.includes(product.brand)
+    const catInList = CATEGORY_OPTIONS.includes(product.category)
+    const typeVal = product.model || product.productType || ''
+    const typeInList = PRODUCT_TYPES.includes(typeVal)
+
+    setFormData({
+      name: product.name || '',
+      brand: product.brand ? (brandInList ? product.brand : 'Other') : '',
+      brandCustom: product.brand && !brandInList ? product.brand : '',
+      category: product.category ? (catInList ? product.category : 'Other') : '',
+      categoryCustom: product.category && !catInList ? product.category : '',
+      productType: typeVal ? (typeInList ? typeVal : 'Other') : '',
+      typeCustom: typeVal && !typeInList ? typeVal : '',
+      purchaseDate: toCalendarDateKey(product.purchaseDate) || '',
+      purchasePrice:
+        typeof product.purchasePrice === 'number' ? String(product.purchasePrice) : '',
+      warranty: '',
+      warrantyCustom: '',
+      warrantyExpiry: toCalendarDateKey(product.warrantyExpiry) || '',
+    })
+    setShowForm(true)
+  }
+
+  async function runOcrExtraction(documentId, isRetry = false) {
+    if (!IS_OCR_ENABLED) {
+      setOcrStatus('idle')
+      setOcrMessage('')
+      return
+    }
     setOcrStatus(isRetry ? 'retrying' : 'extracting')
-    setOcrMessage('Reading invoice...')
+    setOcrMessage('Extracting text from your invoice...')
+
     try {
-      const result = await aiApi.extractByDocumentId(docId)
-      if (!result || typeof result !== 'object' || result.success === false) {
-        const errDetail =
-          (result?.errors && result.errors[0]) ||
-          (result?.warnings && result.warnings[0]) ||
-          'No readable text could be extracted from this invoice. You can retry OCR or enter details manually.'
+      const result = await aiApi.extractByDocumentId(documentId)
+      const mapped = mapExtractedFieldsToForm(result)
+
+      if (!mapped) {
         setOcrStatus('failed')
-        setOcrMessage(errDetail)
+        setOcrMessage('Could not extract invoice text automatically. Please fill in details manually.')
         return
       }
 
-      const syncMapped = mapExtractedFieldsToForm(result, formData)
-      const filledCount = syncMapped.filledFields.length
-      const readable = syncMapped.hasReadableText
-      const multiCount = syncMapped.multipleItemsCount || 0
-
-      if (!readable) {
-        const errDetail =
-          (result?.errors && result.errors[0]) ||
-          (result?.warnings && result.warnings[0]) ||
-          'No readable text could be extracted from this invoice. You can retry OCR or enter details manually.'
+      if (!mapped.hasReadableText || !result?.success) {
         setOcrStatus('failed')
-        setOcrMessage(errDetail)
-        return
-      }
-
-      setFormData((prev) => mapExtractedFieldsToForm(result, prev).nextForm)
-
-      if ((result.warnings && result.warnings.length > 0) || result.requires_review || filledCount === 0 || multiCount > 1) {
-        setOcrStatus('warning')
         setOcrMessage(
-          multiCount > 1
-            ? `Extracted ${filledCount} field(s) using the first of ${multiCount} receipt items. Please review before saving.`
-            : filledCount > 0
-            ? `Extracted ${filledCount} field(s) with warnings. Please review and complete any missing details.`
-            : 'Invoice text was read, but product fields could not be reliably identified. Please fill them manually.'
+          'No readable text could be extracted from this invoice. Please enter details manually or retry.'
         )
         return
       }
 
-      setOcrStatus('success')
-      setOcrMessage(`Invoice read successfully. Auto-filled ${filledCount} field(s).`)
+      setFormData((previous) => {
+        const next = { ...previous }
+        const applyIfEmpty = (field, value) => {
+          if (!previous[field] && value) next[field] = value
+        }
+        applyIfEmpty('name', mapped.name)
+        applyIfEmpty('brand', mapped.brand)
+        applyIfEmpty('brandCustom', mapped.brandCustom)
+        applyIfEmpty('category', mapped.category)
+        applyIfEmpty('categoryCustom', mapped.categoryCustom)
+        applyIfEmpty('purchaseDate', mapped.purchaseDate)
+        applyIfEmpty('purchasePrice', mapped.purchasePrice)
+        applyIfEmpty('warranty', mapped.warranty)
+        applyIfEmpty('warrantyCustom', mapped.warrantyCustom)
+        return next
+      })
+
+      if (mapped.populatedFields.length > 0 && !mapped.requiresReview) {
+        setOcrStatus('success')
+        setOcrMessage(`Autofilled: ${mapped.populatedFields.join(', ')}. Review and save.`)
+      } else {
+        setOcrStatus('warning')
+        setOcrMessage(
+          mapped.populatedFields.length > 0
+            ? `Partially autofilled (${mapped.populatedFields.join(', ')}). Please verify.`
+            : 'Invoice text extracted, but no structured fields matched confidently.'
+        )
+      }
     } catch (err) {
       setOcrStatus('failed')
-      setOcrMessage(
-        err.message || 'Could not read invoice. You can retry OCR or enter details manually.'
-      )
+      setOcrMessage(err.message || 'Invoice extraction failed. You can still enter details manually.')
     }
   }
 
   async function handleInvoiceSelect(file) {
     setInvoice(file)
+    setUploadedDocumentId(null)
     if (!file) {
       setOcrStatus('idle')
       setOcrMessage('')
       return
     }
 
-    if (uploadedDocumentId) {
-      documentsApi.remove(uploadedDocumentId).catch(() => {})
-      setUploadedDocumentId(null)
+    if (!IS_OCR_ENABLED) {
+      setOcrStatus('idle')
+      setOcrMessage('')
+      return
     }
 
     setOcrStatus('uploading')
-    setOcrMessage('Uploading invoice...')
+    setOcrMessage('Uploading invoice to your vault...')
     try {
-      const body = new FormData()
-      body.append('file', file)
-      body.append('title', file.name || 'Invoice')
-      body.append('type', 'invoice')
-      const docRes = await documentsApi.upload(body)
-      const docId = docRes?.document?._id
-      if (!docId) {
-        throw new Error('Upload succeeded without a document ID.')
+      const uploadForm = new FormData()
+      uploadForm.append('file', file)
+      uploadForm.append('title', file.name)
+      uploadForm.append('type', 'invoice')
+      const uploadRes = await documentsApi.upload(uploadForm)
+      const docId = uploadRes?.document?._id
+      if (docId) {
+        setUploadedDocumentId(docId)
+        await runOcrExtraction(docId, false)
       }
-      setUploadedDocumentId(docId)
-      await runOcrExtraction(docId, false)
     } catch (err) {
       setOcrStatus('failed')
-      setOcrMessage(
-        err.message || 'Invoice upload failed. Please try again or enter details manually.'
-      )
+      setOcrMessage(err.message || 'Unable to upload invoice.')
     }
   }
 
-  function handleCloseForm() {
-    if (uploadedDocumentId) {
-      documentsApi.remove(uploadedDocumentId).catch(() => {})
-      setUploadedDocumentId(null)
-    }
-    setInvoice(null)
-    setOcrStatus('idle')
-    setOcrMessage('')
-    setMode('manual')
-    setShowForm(false)
-  }
-
-  async function handleSubmit(e) {
+  async function handleSubmitProduct(e) {
     e.preventDefault()
     if (submitting) return
-    if (ocrStatus === 'uploading' || ocrStatus === 'extracting' || ocrStatus === 'retrying') {
-      return
-    }
-
-    if (mode === 'invoice' && !invoice && !uploadedDocumentId) {
-      alert('Please upload your invoice first.')
-      return
-    }
+    setFormError('')
 
     const finalBrand =
-      formData.brand === 'Other'
-        ? formData.brandCustom.trim()
-        : formData.brand === 'Unknown'
-          ? formData.brandCustom.trim() || 'Unknown'
-          : formData.brand
-
+      formData.brand === 'Other' ? formData.brandCustom.trim() : formData.brand
     const finalCategory =
-      formData.category === 'Other'
-        ? formData.categoryCustom.trim()
-        : formData.category === 'Unknown'
-          ? formData.categoryCustom.trim() || 'Unknown'
-          : formData.category
-
+      formData.category === 'Other' ? formData.categoryCustom.trim() : formData.category
     const finalType =
       formData.productType === 'Other'
         ? formData.typeCustom.trim()
-        : formData.productType === 'Unknown'
-          ? formData.typeCustom.trim() || 'Unknown'
-          : formData.productType
-
+        : formData.productType
     const finalWarranty =
       formData.warranty === 'Other'
         ? formData.warrantyCustom.trim()
         : formData.warranty
 
-    if (formData.brand === 'Other' && !finalBrand) {
-      alert('Please enter the brand name.')
+    if (!formData.name.trim() || !finalCategory) {
+      setFormError('Product Name and Category are required.')
       return
     }
 
-    if (formData.category === 'Other' && !finalCategory) {
-      alert('Please enter the category.')
-      return
-    }
-
-    if (formData.productType === 'Other' && !finalType) {
-      alert('Please enter the product type.')
-      return
-    }
-
-    if (formData.warranty === 'Other' && !finalWarranty) {
-      alert('Please enter the warranty duration.')
-      return
-    }
-
-    const newProduct = {
-      name: formData.name,
-      brand: finalBrand,
-      category: finalCategory,
-      productType: finalType,
-      purchaseDate: formData.purchaseDate,
-      purchasePrice: formData.purchasePrice ? Number(formData.purchasePrice) : undefined,
-      warranty: finalWarranty,
-      date: `Purchased: ${new Date(
-        formData.purchaseDate
-      ).toLocaleDateString('en-IN', {
-        day: '2-digit',
-        month: 'short',
-        year: 'numeric',
-      })}`,
-      status: 'Active',
-      color: 'bg-emerald-50 text-emerald-700',
-      invoiceName: invoice?.name || '',
-    }
+    const parsedPrice =
+      formData.purchasePrice !== '' && !Number.isNaN(Number(formData.purchasePrice))
+        ? Number(formData.purchasePrice)
+        : undefined
 
     setSubmitting(true)
     try {
-      await onAddProduct(newProduct, invoice, uploadedDocumentId)
-      setFormData({
-        name: '',
-        brand: '',
-        brandCustom: '',
-        category: '',
-        categoryCustom: '',
-        productType: '',
-        typeCustom: '',
-        purchaseDate: '',
-        purchasePrice: '',
-        warranty: '',
-        warrantyCustom: '',
-      })
-      setUploadedDocumentId(null)
-      setInvoice(null)
-      setOcrStatus('idle')
-      setOcrMessage('')
-      setMode('manual')
-      setShowForm(false)
+      if (editingProduct) {
+        await onEditProduct(editingProduct._id, {
+          name: formData.name.trim(),
+          brand: finalBrand || '',
+          model: finalType || '',
+          category: finalCategory,
+          purchaseDate: formData.purchaseDate || null,
+          purchasePrice: parsedPrice,
+          warrantyExpiry: formData.warrantyExpiry || null,
+        })
+      } else {
+        await onAddProduct(
+          {
+            name: formData.name.trim(),
+            brand: finalBrand || '',
+            category: finalCategory,
+            productType: finalType || '',
+            purchaseDate: formData.purchaseDate || '',
+            purchasePrice: parsedPrice,
+            warranty: finalWarranty || 'No',
+          },
+          invoice,
+          uploadedDocumentId
+        )
+      }
+      resetModalState()
     } catch (err) {
-      alert(err.message || 'Unable to save product.')
+      setFormError(err.message || 'Unable to save product.')
     } finally {
       setSubmitting(false)
     }
   }
 
-  function renderDropdown(
-    label,
-    value,
-    field,
-    options,
-    customField,
-    customPlaceholder
-  ) {
+  const getProductDocs = (productId) =>
+    documents.filter((doc) => {
+      const docPid =
+        doc.product && typeof doc.product === 'object' ? doc.product._id : doc.product
+      return docPid === productId
+    })
+
+  const getProductRepairs = (productId) =>
+    repairs.filter((repair) => {
+      const repPid =
+        repair.product && typeof repair.product === 'object'
+          ? repair.product._id
+          : repair.product
+      return repPid === productId
+    })
+
+  const statusBadgeClass = (status) => {
+    if (status === 'Expired') return 'bg-[#171717] text-white'
+    if (status === 'Expiring Soon') return 'bg-amber-200 text-[#171717]'
+    return 'bg-[#B8FF3B] text-[#171717]'
+  }
+
+  function renderDropdown(id, label, value, field, options, customField, customPlaceholder, required = false) {
     return (
       <div>
-        <label className="mb-1 block text-sm font-semibold text-slate-700">
+        <label htmlFor={id} className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-[#171717]">
           {label}
         </label>
-
         <select
-          required
+          id={id}
+          required={required}
           value={value}
           onChange={(e) =>
             setFormData({
@@ -416,20 +441,19 @@ function MyProducts({
               [customField]: '',
             })
           }
-          className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 outline-none focus:border-emerald-600"
+          className="w-full rounded-xl border-2 border-[#171717] bg-white px-3.5 py-2.5 text-sm outline-none focus:ring-2 focus:ring-[#B8FF3B]"
         >
           <option value="">Select {label.toLowerCase()}</option>
-
-          {options.map((option) => (
-            <option key={option} value={option}>
-              {option}
+          {options.map((opt) => (
+            <option key={opt} value={opt}>
+              {opt}
             </option>
           ))}
         </select>
 
         {(value === 'Other' || value === 'Unknown') && (
           <input
-            required={value === 'Other'}
+            required={required && value === 'Other'}
             value={formData[customField]}
             onChange={(e) =>
               setFormData({
@@ -438,538 +462,737 @@ function MyProducts({
               })
             }
             placeholder={customPlaceholder}
-            className="mt-2 w-full rounded-xl border border-slate-200 px-4 py-3 outline-none focus:border-emerald-600"
+            className="mt-2 w-full rounded-xl border-2 border-[#171717] bg-white px-3.5 py-2.5 text-sm outline-none focus:ring-2 focus:ring-[#B8FF3B]"
           />
-        )}
-
-        {value === 'Unknown' && (
-          <p className="mt-1 text-xs text-slate-400">
-            You can leave this blank if you don't know.
-          </p>
         )}
       </div>
     )
   }
 
   return (
-    <div className="mx-auto max-w-7xl space-y-6 p-5 md:p-8">
-
-      {/* PAGE HEADING */}
-      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+    <div className="mx-auto max-w-7xl space-y-6 p-5 md:p-8 pn-animate-in">
+      {/* HEADER */}
+      <div className="pn-card flex flex-col justify-between gap-4 p-6 sm:flex-row sm:items-center">
         <div>
-          <h2 className="text-2xl font-extrabold text-emerald-950">
+          <span className="inline-block rounded-lg border border-[#171717] bg-[#B8FF3B] px-3 py-1 text-xs font-bold uppercase tracking-wider">
+            Inventory ({products.length})
+          </span>
+          <h2 className="mt-3 font-display text-2xl font-bold text-[#171717]">
             My Products
           </h2>
-          <p className="mt-1 text-sm text-slate-500">
-            All your registered purchases in one place.
+          <p className="mt-1 text-sm text-[#666666]">
+            Search, filter, edit, and track warranties for every item you own.
           </p>
         </div>
 
         <button
-          onClick={() => setShowForm(true)}
-          className="flex items-center justify-center gap-2 rounded-xl bg-emerald-900 px-5 py-3 font-semibold text-white transition hover:bg-emerald-700"
+          type="button"
+          onClick={openAddModal}
+          className="pn-btn-lime inline-flex items-center justify-center gap-2 rounded-xl px-5 py-3 text-sm"
         >
           <Plus className="h-5 w-5" />
           Add Product
         </button>
       </div>
 
-      {/* PRODUCT SUMMARY */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-5">
-        <p className="text-sm text-slate-500">Total Products</p>
-
-        <div className="mt-2 flex items-center gap-3">
-          <Package className="h-7 w-7 text-emerald-700" />
-
-          <span className="text-3xl font-extrabold text-emerald-950">
-            {products.length}
-          </span>
-        </div>
-      </div>
-
-      {/* SEARCH AND FILTER */}
-      <div className="flex flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-5 md:flex-row md:items-center md:justify-between">
-        <div className="relative w-full md:max-w-md">
-          <Search className="absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" />
-
+      {/* SEARCH, FILTER, SORT */}
+      <div className="pn-card flex flex-col gap-4 p-5 lg:flex-row lg:items-center lg:justify-between">
+        <div className="relative w-full lg:max-w-sm">
+          <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#666666]" />
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search products..."
-            className="w-full rounded-xl border border-slate-200 py-3 pl-10 pr-4 outline-none focus:border-emerald-600"
+            placeholder="Search by name, brand, or category..."
+            aria-label="Search products"
+            className="w-full rounded-xl border-2 border-[#171717] bg-[#F7F7F2] py-2.5 pl-10 pr-4 text-sm outline-none focus:bg-white focus:ring-2 focus:ring-[#B8FF3B]"
           />
         </div>
 
-        <div className="flex flex-wrap gap-2">
-          {['All', 'Active', 'Expiring Soon'].map((item) => (
+        <div className="flex flex-wrap items-center gap-2">
+          {['All', 'Active', 'Expiring Soon', 'Expired'].map((item) => (
             <button
               key={item}
+              type="button"
               onClick={() => setFilter(item)}
-              className={`rounded-lg px-4 py-2 text-sm font-semibold transition ${
+              className={`rounded-xl border-2 border-[#171717] px-3.5 py-2 text-xs font-bold transition ${
                 filter === item
-                  ? 'bg-emerald-900 text-white'
-                  : 'bg-slate-100 text-slate-600 hover:bg-emerald-50'
+                  ? 'bg-[#B8FF3B] text-[#171717]'
+                  : 'bg-white text-[#171717] hover:bg-[#ECEDE8]'
               }`}
             >
               {item}
             </button>
           ))}
+
+          <select
+            aria-label="Sort products"
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value)}
+            className="rounded-xl border-2 border-[#171717] bg-white px-3 py-2 text-xs font-bold outline-none"
+          >
+            <option value="newest">Sort: Newest</option>
+            <option value="name">Sort: Name A–Z</option>
+            <option value="expiry">Sort: Warranty Expiry</option>
+          </select>
         </div>
       </div>
 
-      {/* PRODUCT LIST */}
-      {filteredProducts.length > 0 ? (
-        <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
-          {filteredProducts.map((product, index) => (
-            <div
-              key={`${product.name}-${index}`}
-              className="rounded-2xl border border-slate-200 bg-white p-5 transition hover:-translate-y-1 hover:shadow-lg"
+      {/* PRODUCT GRID */}
+      {filteredProducts.length === 0 ? (
+        <div className="pn-card-muted p-12 text-center">
+          <Package className="mx-auto h-12 w-12 text-[#171717]" />
+          <h3 className="mt-4 font-display text-xl font-bold text-[#171717]">
+            {products.length === 0 ? 'No products registered yet' : 'No matching products'}
+          </h3>
+          <p className="mt-2 text-sm text-[#666666]">
+            {products.length === 0
+              ? 'Add your first product manually and optionally attach its invoice.'
+              : 'Try clearing your search or selecting a different status filter.'}
+          </p>
+          {products.length === 0 && (
+            <button
+              type="button"
+              onClick={openAddModal}
+              className="pn-btn-lime mt-5 inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm"
             >
-              <div className="flex items-start justify-between">
-                <div className="rounded-xl bg-emerald-50 p-3">
-                  <Package className="h-7 w-7 text-emerald-800" />
-                </div>
-
-                <span
-                  className={`rounded-full px-3 py-1.5 text-xs font-bold ${
-                    product.color || 'bg-emerald-50 text-emerald-700'
-                  }`}
-                >
-                  {product.status}
-                </span>
-              </div>
-
-              <div className="mt-5 flex items-start justify-between gap-2">
-                <h3 className="text-lg font-bold text-slate-900">
-                  {product.name}
-                </h3>
-                {onDeleteProduct && product._id && (
-                  <button
-                    type="button"
-                    onClick={() => onDeleteProduct(product._id)}
-                    className="rounded-lg p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600"
-                    aria-label="Delete product"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
-                )}
-              </div>
-
-              <p className="mt-1 text-sm text-slate-500">
-                {product.brand || 'Brand not added'} · {product.category}
-              </p>
-
-              {product.productType && (
-                <p className="mt-1 text-xs text-slate-500">
-                  Type: {product.productType}
-                </p>
-              )}
-
-              <div className="mt-5 space-y-3 border-t border-slate-100 pt-4">
-                <div className="flex items-center gap-2 text-sm text-slate-600">
-                  <CalendarDays className="h-4 w-4 text-emerald-700" />
-                  {product.date}
-                </div>
-
-                <div className="flex items-center gap-2 text-sm text-slate-600">
-                  <ShieldCheck className="h-4 w-4 text-emerald-700" />
-                  {product.warranty
-                    ? `${product.warranty} warranty`
-                    : 'Warranty details not added'}
-                </div>
-
-                {documents
-                  .filter(
-                    (d) =>
-                      d.product &&
-                      (d.product === product._id || d.product._id === product._id)
-                  )
-                  .map((doc) => (
-                    <div
-                      key={doc._id}
-                      className="flex items-center justify-between gap-2 text-xs text-slate-600"
-                    >
-                      <a
-                        href={documentsApi.downloadUrl(doc._id)}
-                        className="inline-flex items-center gap-1.5 font-semibold text-emerald-800 hover:underline"
-                      >
-                        <Download className="h-3.5 w-3.5" />
-                        {doc.fileName || doc.title}
-                      </a>
-                      {onDeleteDocument && (
-                        <button
-                          type="button"
-                          onClick={() => onDeleteDocument(doc._id)}
-                          className="text-slate-400 hover:text-red-600"
-                          aria-label="Delete document"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      )}
-                    </div>
-                  ))}
-              </div>
-            </div>
-          ))}
+              <Plus className="h-4 w-4" />
+              Add First Product
+            </button>
+          )}
         </div>
       ) : (
-        <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-5 py-16 text-center">
-          <Package className="mx-auto h-12 w-12 text-slate-300" />
+        <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+          {filteredProducts.map((product) => {
+            const productDocs = getProductDocs(product._id)
+            const productRepairs = getProductRepairs(product._id)
+            const totalRepairCost = productRepairs.reduce(
+              (sum, r) => sum + Number(r.repairCost || 0),
+              0
+            )
+            const warrantyInfo = evaluateWarrantyStatus(product)
 
-          <h3 className="mt-4 font-bold text-slate-800">
-            No products found
-          </h3>
+            return (
+              <article
+                key={product.id || product._id}
+                className="pn-card pn-card-hover flex flex-col justify-between p-6"
+              >
+                <div>
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="rounded-xl border-2 border-[#171717] bg-[#ECEDE8] p-2.5">
+                      <Package className="h-5 w-5 text-[#171717]" />
+                    </div>
+                    <span
+                      className={`rounded-full border border-[#171717] px-3 py-1 text-xs font-bold ${statusBadgeClass(
+                        product.status
+                      )}`}
+                    >
+                      {product.status}
+                    </span>
+                  </div>
 
-          <p className="mt-2 text-sm text-slate-500">
-            Try another search or add your first product.
-          </p>
+                  <h3 className="mt-4 font-display text-lg font-bold text-[#171717]">
+                    {product.name}
+                  </h3>
+                  <p className="mt-1 text-xs font-semibold text-[#666666]">
+                    {product.brand || 'Brand not set'} · {product.category}
+                  </p>
+
+                  <div className="mt-4 space-y-2 rounded-xl border-2 border-[#171717] bg-[#F7F7F2] p-3.5 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[#666666]">Purchase</span>
+                      <span className="font-semibold text-[#171717]">
+                        {toCalendarDateKey(product.purchaseDate) || 'Not set'}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[#666666]">Price</span>
+                      <span className="font-semibold text-[#171717]">
+                        {typeof product.purchasePrice === 'number'
+                          ? `INR ${product.purchasePrice.toLocaleString()}`
+                          : 'Not set'}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[#666666]">Warranty</span>
+                      <span className="font-semibold text-[#171717]">
+                        {warrantyInfo.expiryKey
+                          ? `${warrantyInfo.expiryKey} (${
+                              warrantyInfo.daysRemaining < 0
+                                ? 'Expired'
+                                : `${warrantyInfo.daysRemaining}d left`
+                            })`
+                          : 'No warranty'}
+                      </span>
+                    </div>
+                    {productRepairs.length > 0 && (
+                      <div className="flex items-center justify-between gap-2 border-t border-[#ECEDE8] pt-2">
+                        <span className="flex items-center gap-1 text-[#666666]">
+                          <Wrench className="h-3 w-3" />
+                          Repairs
+                        </span>
+                        <span className="font-bold text-[#171717]">
+                          {productRepairs.length} · INR {totalRepairCost.toLocaleString()}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
+                  {productDocs.length > 0 && (
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      {productDocs.map((doc) => (
+                        <a
+                          key={doc._id}
+                          href={documentsApi.downloadUrl(doc._id)}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 rounded-lg border border-[#171717] bg-white px-2.5 py-1 text-xs font-semibold hover:bg-[#B8FF3B]"
+                        >
+                          <Download className="h-3 w-3" />
+                          {doc.fileName || doc.title}
+                        </a>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="mt-5 flex items-center justify-between gap-2 border-t border-[#ECEDE8] pt-4">
+                  <button
+                    type="button"
+                    onClick={() => setDetailProduct(product)}
+                    className="pn-btn-outline inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs"
+                  >
+                    <Eye className="h-3.5 w-3.5" />
+                    Details
+                  </button>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => openEditModal(product)}
+                      className="inline-flex items-center gap-1 rounded-xl border-2 border-[#171717] bg-[#ECEDE8] px-3 py-1.5 text-xs font-bold hover:bg-[#B8FF3B]"
+                      aria-label={`Edit ${product.name}`}
+                    >
+                      <Edit3 className="h-3.5 w-3.5" />
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDeleteTarget(product)}
+                      className="inline-flex items-center gap-1 rounded-xl border-2 border-[#171717] bg-white px-2.5 py-1.5 text-xs font-bold text-red-700 hover:bg-red-50"
+                      aria-label={`Delete ${product.name}`}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              </article>
+            )
+          })}
         </div>
       )}
 
-      {/* ADD PRODUCT FORM */}
-      {showForm && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-black/40 p-4">
-          <div className="my-auto w-full max-w-xl rounded-2xl bg-white p-6 shadow-xl">
-
-            <div className="flex items-center justify-between">
+      {/* PRODUCT DETAIL MODAL */}
+      {detailProduct && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="detail-modal-title"
+        >
+          <div className="pn-card max-h-[90vh] w-full max-w-lg overflow-y-auto p-6">
+            <div className="flex items-start justify-between gap-4">
               <div>
-                <h2 className="text-xl font-bold text-emerald-950">
-                  Add a Product
-                </h2>
-
-                <p className="mt-1 text-sm text-slate-500">
-                  Choose how you want to add your purchase.
+                <span
+                  className={`inline-block rounded-full border border-[#171717] px-3 py-0.5 text-xs font-bold ${statusBadgeClass(
+                    detailProduct.status
+                  )}`}
+                >
+                  {detailProduct.status}
+                </span>
+                <h3 id="detail-modal-title" className="mt-3 font-display text-2xl font-bold">
+                  {detailProduct.name}
+                </h3>
+                <p className="text-sm text-[#666666]">
+                  {detailProduct.brand || 'Brand not set'} · {detailProduct.category}
+                  {detailProduct.model ? ` · ${detailProduct.model}` : ''}
                 </p>
               </div>
-
               <button
-                onClick={handleCloseForm}
-                className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"
-                aria-label="Close"
+                type="button"
+                onClick={() => setDetailProduct(null)}
+                className="rounded-xl border-2 border-[#171717] p-1.5 hover:bg-[#ECEDE8]"
+                aria-label="Close product details"
               >
-                <X />
+                <X className="h-4 w-4" />
               </button>
             </div>
 
-            {/* ENTRY METHOD */}
-            <div className="mt-6 grid grid-cols-2 gap-3">
-              <button
-                type="button"
-                onClick={() => setMode('manual')}
-                className={`rounded-xl border p-3 text-sm font-semibold ${
-                  mode === 'manual'
-                    ? 'border-emerald-700 bg-emerald-50 text-emerald-900'
-                    : 'border-slate-200 text-slate-600'
-                }`}
-              >
-                <Package className="mx-auto mb-2 h-5 w-5" />
-                Manual Entry
-              </button>
+            <div className="mt-5 grid grid-cols-2 gap-3 text-sm">
+              <div className="rounded-xl border-2 border-[#171717] bg-[#F7F7F2] p-3.5">
+                <p className="text-xs font-bold uppercase text-[#666666]">Purchase Date</p>
+                <p className="mt-1 font-bold">
+                  {toCalendarDateKey(detailProduct.purchaseDate) || 'Not specified'}
+                </p>
+              </div>
+              <div className="rounded-xl border-2 border-[#171717] bg-[#F7F7F2] p-3.5">
+                <p className="text-xs font-bold uppercase text-[#666666]">Purchase Price</p>
+                <p className="mt-1 font-bold">
+                  {typeof detailProduct.purchasePrice === 'number'
+                    ? `INR ${detailProduct.purchasePrice.toLocaleString()}`
+                    : 'Not specified'}
+                </p>
+              </div>
+              <div className="col-span-2 rounded-xl border-2 border-[#171717] bg-[#F7F7F2] p-3.5">
+                <p className="text-xs font-bold uppercase text-[#666666]">Warranty Expiry</p>
+                <p className="mt-1 font-bold">
+                  {toCalendarDateKey(detailProduct.warrantyExpiry) || 'No warranty recorded'}
+                </p>
+              </div>
+            </div>
 
+            <div className="mt-5">
+              <p className="text-xs font-bold uppercase tracking-wider text-[#666666]">
+                Repair History
+              </p>
+              {getProductRepairs(detailProduct._id).length === 0 ? (
+                <p className="mt-2 text-sm text-[#666666]">No repair records logged for this product.</p>
+              ) : (
+                <div className="mt-2 space-y-2">
+                  {getProductRepairs(detailProduct._id).map((repair) => (
+                    <div
+                      key={repair._id}
+                      className="rounded-xl border-2 border-[#171717] bg-[#F7F7F2] p-3 text-xs"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-[#171717]">{repair.issue}</span>
+                        <span className="rounded-full border border-[#171717] bg-[#B8FF3B] px-2.5 py-0.5 font-bold capitalize">
+                          {(repair.status || 'requested').replace('_', ' ')}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-[#666666]">
+                        Cost: INR {Number(repair.repairCost || 0).toLocaleString()}
+                        {repair.repairDate
+                          ? ` · ${toCalendarDateKey(repair.repairDate)}`
+                          : ''}
+                        {repair.notes ? ` · ${repair.notes}` : ''}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="mt-5">
+              <p className="text-xs font-bold uppercase tracking-wider text-[#666666]">
+                Attached Documents
+              </p>
+              {getProductDocs(detailProduct._id).length === 0 ? (
+                <p className="mt-2 text-sm text-[#666666]">No documents linked to this product.</p>
+              ) : (
+                <div className="mt-2 space-y-2">
+                  {getProductDocs(detailProduct._id).map((doc) => (
+                    <div
+                      key={doc._id}
+                      className="flex items-center justify-between rounded-xl border-2 border-[#171717] bg-white p-3 text-xs"
+                    >
+                      <span className="flex items-center gap-2 font-bold">
+                        <FileText className="h-4 w-4" />
+                        {doc.title || doc.fileName}
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <a
+                          href={documentsApi.downloadUrl(doc._id)}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="rounded-lg border border-[#171717] bg-[#B8FF3B] px-2.5 py-1 font-bold"
+                        >
+                          Download
+                        </a>
+                        {onDeleteDocument && (
+                          <button
+                            type="button"
+                            onClick={() => onDeleteDocument(doc._id)}
+                            className="rounded-lg border border-[#171717] px-2 py-1 text-red-700 hover:bg-red-50"
+                          >
+                            Remove
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="mt-6 flex flex-wrap justify-end gap-3 border-t border-[#ECEDE8] pt-4">
+              {onOpenAiAssistant && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDetailProduct(null)
+                    onOpenAiAssistant()
+                  }}
+                  className="pn-btn-outline inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  Ask AI Assistant
+                </button>
+              )}
               <button
                 type="button"
-                onClick={() => setMode('invoice')}
-                className={`rounded-xl border p-3 text-sm font-semibold ${
-                  mode === 'invoice'
-                    ? 'border-emerald-700 bg-emerald-50 text-emerald-900'
-                    : 'border-slate-200 text-slate-600'
-                }`}
+                onClick={() => {
+                  const target = detailProduct
+                  setDetailProduct(null)
+                  openEditModal(target)
+                }}
+                className="pn-btn-lime inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs"
               >
-                <Upload className="mx-auto mb-2 h-5 w-5" />
-                Upload Invoice
+                <Edit3 className="h-3.5 w-3.5" />
+                Edit Product
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* DELETE CONFIRMATION MODAL */}
+      {deleteTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-modal-title"
+        >
+          <div className="pn-card w-full max-w-md p-6">
+            <h3 id="delete-modal-title" className="font-display text-xl font-bold">
+              Delete Product?
+            </h3>
+            <p className="mt-2 text-sm text-[#666666]">
+              Are you sure you want to remove <strong>{deleteTarget.name}</strong> from your
+              vault? This action cannot be undone.
+            </p>
+            <div className="mt-6 flex justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                className="pn-btn-outline rounded-xl px-4 py-2 text-xs"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  await onDeleteProduct(deleteTarget._id || deleteTarget.id)
+                  setDeleteTarget(null)
+                }}
+                className="rounded-xl border-2 border-[#171717] bg-red-600 px-4 py-2 text-xs font-bold text-white"
+              >
+                Delete Product
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ADD / EDIT PRODUCT MODAL */}
+      {showForm && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="product-form-title"
+        >
+          <div className="pn-card max-h-[92vh] w-full max-w-2xl overflow-y-auto p-6 sm:p-7">
+            <div className="flex items-center justify-between gap-4 border-b border-[#ECEDE8] pb-4">
+              <div>
+                <h3 id="product-form-title" className="font-display text-2xl font-bold">
+                  {editingProduct ? 'Edit Product' : 'Add Product'}
+                </h3>
+                <p className="text-xs text-[#666666]">
+                  {editingProduct
+                    ? 'Update your product or warranty details.'
+                    : 'Register a product manually and optionally attach its invoice.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={resetModalState}
+                className="rounded-xl border-2 border-[#171717] p-1.5 hover:bg-[#ECEDE8]"
+                aria-label="Close product form"
+              >
+                <X className="h-4 w-4" />
               </button>
             </div>
 
-            <form onSubmit={handleSubmit} className="mt-6 space-y-4">
+            {!editingProduct && !IS_OCR_ENABLED && (
+              <div className="mt-4 rounded-xl border-2 border-[#171717] bg-[#ECEDE8] p-3.5 text-xs font-semibold text-[#171717]">
+                Manual entry is currently available. Invoice extraction is being improved.
+              </div>
+            )}
 
-              {/* INVOICE UPLOAD */}
-              {mode === 'invoice' && (
+            {!editingProduct && IS_OCR_ENABLED && (
+              <div className="mt-4 flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setMode('manual')}
+                  className={`rounded-xl border-2 border-[#171717] px-4 py-2 text-xs font-bold ${
+                    mode === 'manual' ? 'bg-[#B8FF3B]' : 'bg-white'
+                  }`}
+                >
+                  Manual Entry
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMode('invoice')}
+                  className={`rounded-xl border-2 border-[#171717] px-4 py-2 text-xs font-bold ${
+                    mode === 'invoice' ? 'bg-[#B8FF3B]' : 'bg-white'
+                  }`}
+                >
+                  Autofill from Invoice
+                </button>
+              </div>
+            )}
+
+            <form onSubmit={handleSubmitProduct} className="mt-5 space-y-4">
+              {!editingProduct && (
                 <div>
-                  <label className="mb-2 block text-sm font-semibold text-slate-700">
-                    Upload your invoice
+                  <label
+                    htmlFor="product-invoice-upload"
+                    className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-[#171717]"
+                  >
+                    Attach Invoice / Receipt (Optional — Stored in Vault)
                   </label>
-
-                  <label className="flex cursor-pointer flex-col items-center rounded-xl border-2 border-dashed border-emerald-200 bg-emerald-50/50 p-6 text-center hover:bg-emerald-50">
-                    <Upload className="h-8 w-8 text-emerald-700" />
-
-                    <span className="mt-2 text-sm font-semibold text-emerald-900">
-                      {invoice ? invoice.name : 'Choose invoice file'}
+                  <label
+                    htmlFor="product-invoice-upload"
+                    className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border-2 border-dashed border-[#171717] bg-[#F7F7F2] px-4 py-3 text-sm hover:bg-[#ECEDE8]"
+                  >
+                    <span className="truncate font-medium">
+                      {invoice ? invoice.name : 'Choose PDF or image attachment...'}
                     </span>
-
-                    <span className="mt-1 text-xs text-slate-500">
-                      PDF, JPG, JPEG, PNG or WEBP (max 10 MB)
-                    </span>
-
+                    <Upload className="h-4 w-4 shrink-0" />
                     <input
+                      id="product-invoice-upload"
                       type="file"
-                      accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp"
-                      className="hidden"
-                      onChange={(e) =>
-                        handleInvoiceSelect(e.target.files[0] || null)
-                      }
+                      accept=".pdf,.png,.jpg,.jpeg,.webp"
+                      onChange={(e) => handleInvoiceSelect(e.target.files?.[0] || null)}
+                      className="sr-only"
                     />
                   </label>
+                </div>
+              )}
 
-                  {ocrStatus === 'idle' && (
-                    <p className="mt-2 text-xs text-slate-500">
-                      No invoice selected. Upload a file to auto-fill product details.
-                    </p>
-                  )}
-
-                  {(ocrStatus === 'uploading' ||
-                    ocrStatus === 'extracting' ||
-                    ocrStatus === 'retrying') && (
-                    <div className="mt-3 flex items-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2.5 text-sm font-medium text-blue-800">
+              {IS_OCR_ENABLED && ocrStatus !== 'idle' && (
+                <div className="flex items-center justify-between gap-3 rounded-xl border-2 border-[#171717] bg-[#F7F7F2] p-3 text-xs font-semibold">
+                  <span className="flex items-center gap-2">
+                    {(ocrStatus === 'uploading' || ocrStatus === 'extracting' || ocrStatus === 'retrying') && (
                       <Loader2 className="h-4 w-4 animate-spin" />
-                      <span>{ocrMessage}</span>
-                    </div>
-                  )}
-
-                  {ocrStatus === 'success' && (
-                    <div className="mt-3 flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-sm font-medium text-emerald-800">
-                      <CheckCircle2 className="h-4 w-4 shrink-0" />
-                      <span>{ocrMessage}</span>
-                    </div>
-                  )}
-
-                  {ocrStatus === 'warning' && (
-                    <div className="mt-3 flex items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-sm text-amber-900">
-                      <div className="flex items-center gap-2">
-                        <AlertTriangle className="h-4 w-4 shrink-0" />
-                        <span>{ocrMessage}</span>
-                      </div>
-                      {uploadedDocumentId && (
-                        <button
-                          type="button"
-                          onClick={() => runOcrExtraction(uploadedDocumentId, true)}
-                          className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-xs font-bold text-amber-900 hover:bg-amber-100"
-                        >
-                          <RotateCw className="h-3.5 w-3.5" />
-                          Retry OCR
-                        </button>
-                      )}
-                    </div>
-                  )}
-
-                  {ocrStatus === 'failed' && (
-                    <div className="mt-3 flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-800">
-                      <div className="flex items-center gap-2">
-                        <AlertTriangle className="h-4 w-4 shrink-0" />
-                        <span>{ocrMessage}</span>
-                      </div>
-                      {uploadedDocumentId && (
-                        <button
-                          type="button"
-                          onClick={() => runOcrExtraction(uploadedDocumentId, true)}
-                          className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-red-300 bg-white px-2.5 py-1 text-xs font-bold text-red-800 hover:bg-red-100"
-                        >
-                          <RotateCw className="h-3.5 w-3.5" />
-                          Retry OCR
-                        </button>
-                      )}
-                    </div>
+                    )}
+                    {ocrStatus === 'success' && <CheckCircle2 className="h-4 w-4 text-emerald-700" />}
+                    {(ocrStatus === 'warning' || ocrStatus === 'failed') && (
+                      <AlertTriangle className="h-4 w-4 text-amber-700" />
+                    )}
+                    {ocrMessage}
+                  </span>
+                  {ocrStatus === 'failed' && uploadedDocumentId && (
+                    <button
+                      type="button"
+                      onClick={() => runOcrExtraction(uploadedDocumentId, true)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-[#171717] bg-white px-2.5 py-1"
+                    >
+                      <RotateCw className="h-3 w-3" />
+                      Retry
+                    </button>
                   )}
                 </div>
               )}
 
-              {/* PRODUCT NAME */}
               <div>
-                <label className="mb-1 block text-sm font-semibold text-slate-700">
+                <label
+                  htmlFor="product-name"
+                  className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-[#171717]"
+                >
                   Product Name
                 </label>
-
                 <input
+                  id="product-name"
                   required
                   value={formData.name}
-                  onChange={(e) =>
-                    setFormData({
-                      ...formData,
-                      name: e.target.value,
-                    })
-                  }
-                  placeholder="e.g. iPhone 16, Galaxy S24, Washing Machine"
-                  className="w-full rounded-xl border border-slate-200 px-4 py-3 outline-none focus:border-emerald-600"
+                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                  placeholder="e.g. MacBook Air M3, LG Refrigerator"
+                  className="w-full rounded-xl border-2 border-[#171717] bg-white px-4 py-2.5 text-sm outline-none focus:ring-2 focus:ring-[#B8FF3B]"
                 />
-              </div>
-
-              {/* BRAND SUGGESTIONS */}
-              {suggestions.brands.length > 0 && (
-                <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3">
-                  <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-emerald-900">
-                    <Sparkles className="h-4 w-4" />
-                    Suggested Brands
-                  </div>
-
-                  <div className="flex flex-wrap gap-2">
-                    {suggestions.brands.map((brand) => (
+                {(suggestions.brands.length > 0 || suggestions.category) && (
+                  <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+                    <span className="font-bold text-[#666666]">Quick fill:</span>
+                    {suggestions.brands.map((b) => (
                       <button
-                        key={brand}
+                        key={b}
                         type="button"
-                        onClick={() => selectBrandSuggestion(brand)}
-                        className={`rounded-lg border px-3 py-2 text-sm font-medium transition ${
-                          formData.brand === brand
-                            ? 'border-emerald-700 bg-emerald-100 text-emerald-900'
-                            : 'border-slate-200 bg-white text-slate-600 hover:border-emerald-500'
-                        }`}
+                        onClick={() => setFormData((p) => ({ ...p, brand: b, brandCustom: '' }))}
+                        className="rounded-lg border border-[#171717] bg-[#ECEDE8] px-2.5 py-0.5 font-bold hover:bg-[#B8FF3B]"
                       >
-                        {brand}
+                        {b}
                       </button>
                     ))}
+                    {suggestions.category && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setFormData((p) => ({
+                            ...p,
+                            category: suggestions.category,
+                            categoryCustom: '',
+                          }))
+                        }
+                        className="rounded-lg border border-[#171717] bg-[#B8FF3B] px-2.5 py-0.5 font-bold"
+                      >
+                        {suggestions.category}
+                      </button>
+                    )}
                   </div>
-                </div>
-              )}
+                )}
+              </div>
 
-              {/* BRAND AND CATEGORY */}
               <div className="grid gap-4 sm:grid-cols-2">
                 {renderDropdown(
+                  'product-brand',
                   'Brand',
                   formData.brand,
                   'brand',
                   BRAND_OPTIONS,
                   'brandCustom',
-                  'Enter brand name'
+                  'Enter brand name',
+                  false
                 )}
-
                 {renderDropdown(
+                  'product-category',
                   'Category',
                   formData.category,
                   'category',
                   CATEGORY_OPTIONS,
                   'categoryCustom',
-                  'Enter category'
+                  'Enter category name',
+                  true
                 )}
               </div>
 
-              {/* CATEGORY SUGGESTION */}
-              {suggestions.category && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    selectCategorySuggestion(suggestions.category)
-                  }
-                  className={`rounded-lg border px-3 py-2 text-left text-sm transition ${
-                    formData.category === suggestions.category
-                      ? 'border-emerald-500 bg-emerald-100 text-emerald-900'
-                      : 'border-emerald-200 bg-emerald-50 text-emerald-900'
-                  }`}
-                >
-                  <Sparkles className="mr-1 inline h-4 w-4" />
-                  Suggested category: <strong>{suggestions.category}</strong>
-                  <span className="ml-2 text-xs">Select</span>
-                </button>
-              )}
+              <div className="grid gap-4 sm:grid-cols-2">
+                {renderDropdown(
+                  'product-type',
+                  'Product Type',
+                  formData.productType,
+                  'productType',
+                  PRODUCT_TYPES,
+                  'typeCustom',
+                  'Enter product type',
+                  false
+                )}
 
-              {/* PRODUCT TYPE */}
-              {renderDropdown(
-                'Product Type',
-                formData.productType,
-                'productType',
-                ['New', 'Used', 'Refurbished', 'Other', 'Unknown'],
-                'typeCustom',
-                'Enter product type'
-              )}
+                <div>
+                  <label
+                    htmlFor="product-price"
+                    className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-[#171717]"
+                  >
+                    Purchase Price (INR)
+                  </label>
+                  <input
+                    id="product-price"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={formData.purchasePrice}
+                    onChange={(e) =>
+                      setFormData({ ...formData, purchasePrice: e.target.value })
+                    }
+                    placeholder="e.g. 49999"
+                    className="w-full rounded-xl border-2 border-[#171717] bg-white px-3.5 py-2.5 text-sm outline-none focus:ring-2 focus:ring-[#B8FF3B]"
+                  />
+                </div>
+              </div>
 
-              {/* PURCHASE DATE AND WARRANTY */}
               <div className="grid gap-4 sm:grid-cols-2">
                 <div>
-                  <label className="mb-1 block text-sm font-semibold text-slate-700">
+                  <label
+                    htmlFor="product-purchase-date"
+                    className="mb-1.5 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#171717]"
+                  >
+                    <CalendarDays className="h-3.5 w-3.5" />
                     Purchase Date
                   </label>
-
                   <input
-                    required
+                    id="product-purchase-date"
                     type="date"
                     value={formData.purchaseDate}
                     onChange={(e) =>
-                      setFormData({
-                        ...formData,
-                        purchaseDate: e.target.value,
-                      })
+                      setFormData({ ...formData, purchaseDate: e.target.value })
                     }
-                    className="w-full rounded-xl border border-slate-200 px-4 py-3 outline-none focus:border-emerald-600"
+                    className="w-full rounded-xl border-2 border-[#171717] bg-white px-3.5 py-2.5 text-sm outline-none focus:ring-2 focus:ring-[#B8FF3B]"
                   />
                 </div>
 
-                <div>
-                  <label className="mb-1 block text-sm font-semibold text-slate-700">
-                    Warranty
-                  </label>
-
-                  <select
-                    value={formData.warranty}
-                    onChange={(e) =>
-                      setFormData({
-                        ...formData,
-                        warranty: e.target.value,
-                        warrantyCustom: '',
-                      })
-                    }
-                    className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 outline-none focus:border-emerald-600"
-                  >
-                    <option value="">Select warranty</option>
-                    <option value="No">No Warranty</option>
-                    <option value="6 months">6 months</option>
-                    <option value="1 year">1 year</option>
-                    <option value="2 years">2 years</option>
-                    <option value="3 years">3 years</option>
-                    <option value="Other">Other</option>
-                    <option value="Unknown">Unknown</option>
-                  </select>
-                </div>
+                {editingProduct ? (
+                  <div>
+                    <label
+                      htmlFor="product-warranty-expiry"
+                      className="mb-1.5 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#171717]"
+                    >
+                      <ShieldCheck className="h-3.5 w-3.5" />
+                      Warranty Expiry Date
+                    </label>
+                    <input
+                      id="product-warranty-expiry"
+                      type="date"
+                      value={formData.warrantyExpiry}
+                      onChange={(e) =>
+                        setFormData({ ...formData, warrantyExpiry: e.target.value })
+                      }
+                      className="w-full rounded-xl border-2 border-[#171717] bg-white px-3.5 py-2.5 text-sm outline-none focus:ring-2 focus:ring-[#B8FF3B]"
+                    />
+                  </div>
+                ) : (
+                  renderDropdown(
+                    'product-warranty',
+                    'Warranty Duration',
+                    formData.warranty,
+                    'warranty',
+                    WARRANTY_OPTIONS,
+                    'warrantyCustom',
+                    'e.g. 18 Months',
+                    false
+                  )
+                )}
               </div>
 
-              {/* PURCHASE PRICE (OPTIONAL) */}
-              <div>
-                <label className="mb-1 block text-sm font-semibold text-slate-700">
-                  Purchase Price (optional)
-                </label>
-                <input
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  value={formData.purchasePrice}
-                  onChange={(e) =>
-                    setFormData({
-                      ...formData,
-                      purchasePrice: e.target.value,
-                    })
-                  }
-                  placeholder="e.g. 1250.00"
-                  className="w-full rounded-xl border border-slate-200 px-4 py-3 outline-none focus:border-emerald-600"
-                />
-              </div>
-
-              {(formData.warranty === 'Other' ||
-                formData.warranty === 'Unknown') && (
-                <div>
-                  <input
-                    required={formData.warranty === 'Other'}
-                    value={formData.warrantyCustom}
-                    onChange={(e) =>
-                      setFormData({
-                        ...formData,
-                        warrantyCustom: e.target.value,
-                      })
-                    }
-                    placeholder="Enter warranty duration"
-                    className="w-full rounded-xl border border-slate-200 px-4 py-3 outline-none focus:border-emerald-600"
-                  />
-
-                  {formData.warranty === 'Unknown' && (
-                    <p className="mt-1 text-xs text-slate-400">
-                      You can leave this blank if you don't know.
-                    </p>
-                  )}
+              {formError && (
+                <div
+                  role="alert"
+                  className="rounded-xl border-2 border-[#171717] bg-red-50 p-3 text-sm font-medium text-red-800"
+                >
+                  {formError}
                 </div>
               )}
 
-              <button
-                type="submit"
-                className="w-full rounded-xl bg-emerald-900 py-3.5 font-bold text-white transition hover:bg-emerald-700"
-              >
-                Save Product
-              </button>
+              <div className="flex flex-wrap justify-end gap-3 border-t border-[#ECEDE8] pt-4">
+                <button
+                  type="button"
+                  onClick={resetModalState}
+                  className="pn-btn-outline rounded-xl px-5 py-2.5 text-sm"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="pn-btn-lime rounded-xl px-6 py-2.5 text-sm disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {submitting
+                    ? 'Saving...'
+                    : editingProduct
+                    ? 'Save Changes'
+                    : 'Save Product'}
+                </button>
+              </div>
             </form>
           </div>
         </div>

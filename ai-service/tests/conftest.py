@@ -6,8 +6,15 @@ from starlette.testclient import TestClient
 from PIL import Image, ImageDraw
 import pypdf
 
+from app.config import settings
 from app.main import app
 from app.services.openrouter_service import openrouter_service
+
+
+@pytest.fixture(autouse=True)
+def _clear_local_api_key(monkeypatch):
+    """Ensure local .env AI_SERVICE_API_KEY does not interfere with test suites."""
+    monkeypatch.setattr(settings, "AI_SERVICE_API_KEY", None)
 
 
 @pytest.fixture

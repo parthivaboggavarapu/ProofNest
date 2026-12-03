@@ -180,6 +180,17 @@ const validateEnv = (source) => {
       ? source.USER_AI_KEY_ENCRYPTION_KEY.trim()
       : "";
 
+  const rawEnableOcr =
+    typeof source.ENABLE_OCR === "string"
+      ? source.ENABLE_OCR.trim().toLowerCase()
+      : "";
+  let enableOcr = nodeEnv === "test";
+  if (rawEnableOcr === "true") {
+    enableOcr = true;
+  } else if (rawEnableOcr === "false") {
+    enableOcr = false;
+  }
+
   if (rawEncryptionKey !== "" && !/^[0-9a-fA-F]{64}$/.test(rawEncryptionKey)) {
     errors.push({
       field: "USER_AI_KEY_ENCRYPTION_KEY",
@@ -215,6 +226,7 @@ const validateEnv = (source) => {
     AI_SERVICE_API_KEY: aiServiceApiKey,
     AI_SERVICE_TIMEOUT_MS: aiServiceTimeoutMs,
     USER_AI_KEY_ENCRYPTION_KEY: rawEncryptionKey,
+    ENABLE_OCR: enableOcr,
   });
 };
 

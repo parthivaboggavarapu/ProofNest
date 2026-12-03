@@ -1,46 +1,37 @@
-
 import { useEffect, useState } from 'react'
 import {
-  ShieldCheck,
-  Package,
-  FileText,
-  Bell,
   ArrowRight,
-  Menu,
-  X,
+  Bell,
   CheckCircle2,
+  FileText,
+  Menu,
+  Package,
+  ShieldCheck,
   Sparkles,
-  Clock,
   Wrench,
-  Moon,
-  Sun,
+  X,
 } from 'lucide-react'
 
 import { authApi } from './api/client'
 import Login from './pages/Login'
 import Signup from './pages/Signup'
 import Dashboard from './pages/Dashboard'
-import './App.css'
+import { HeroVaultIllustration, ProofNestLogo } from './components/ProofNestLogo'
 
 function App() {
   const [menuOpen, setMenuOpen] = useState(false)
   const [user, setUser] = useState(null)
   const [authChecked, setAuthChecked] = useState(false)
 
-  // Remember the last visited page
   const [currentPage, setCurrentPage] = useState(
     () => localStorage.getItem('proofnest_currentPage') || 'home'
   )
 
-  // Remember the selected theme
-  const [isDark, setIsDark] = useState(
-    () => localStorage.getItem('proofnest_theme') === 'dark'
-  )
-
-  // Save page navigation
   const handleNavigate = (page) => {
     localStorage.setItem('proofnest_currentPage', page)
     setCurrentPage(page)
+    setMenuOpen(false)
+    window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
   useEffect(() => {
@@ -51,6 +42,11 @@ function App() {
         if (cancelled) return
         if (data && data.user) {
           setUser(data.user)
+        } else {
+          setUser(null)
+          if (currentPage === 'dashboard') {
+            handleNavigate('login')
+          }
         }
       })
       .catch(() => {
@@ -84,508 +80,462 @@ function App() {
     handleNavigate('login')
   }
 
-  // Switch between Light and Dark themes
-  const toggleTheme = () => {
-    const newTheme = !isDark
-    setIsDark(newTheme)
-    localStorage.setItem(
-      'proofnest_theme',
-      newTheme ? 'dark' : 'light'
-    )
-  }
-
-  const features = [
-    {
-      icon: Package,
-      title: 'All Products in One Place',
-      description:
-        'Keep all your purchases organized in one simple, secure dashboard.',
-    },
-    {
-      icon: FileText,
-      title: 'Digital Receipts',
-      description:
-        'Store invoices and important purchase documents without the paperwork.',
-    },
-    {
-      icon: Bell,
-      title: 'Warranty Reminders',
-      description:
-        'Never miss a warranty deadline with timely reminders and alerts.',
-    },
-    {
-      icon: Wrench,
-      title: 'Repair History',
-      description:
-        'Track repairs, service records and product maintenance effortlessly.',
-    },
-  ]
-
-  // Shared theme information for other pages
-  const themeProps = {
-    isDark,
-    toggleTheme,
-  }
-
-  // PAGE NAVIGATION
   if (currentPage === 'login') {
-    return (
-      <Login
-        onNavigate={handleNavigate}
-        onAuthSuccess={handleAuthSuccess}
-        {...themeProps}
-      />
-    )
+    return <Login onNavigate={handleNavigate} onAuthSuccess={handleAuthSuccess} />
   }
 
   if (currentPage === 'signup') {
-    return (
-      <Signup
-        onNavigate={handleNavigate}
-        onAuthSuccess={handleAuthSuccess}
-        {...themeProps}
-      />
-    )
+    return <Signup onNavigate={handleNavigate} onAuthSuccess={handleAuthSuccess} />
   }
 
   if (currentPage === 'dashboard') {
     if (!authChecked) {
       return (
-        <div className="flex min-h-screen items-center justify-center bg-slate-50 text-slate-600">
-          Loading your ProofNest workspace...
+        <div className="flex min-h-screen items-center justify-center bg-[#F7F7F2] px-5">
+          <div className="pn-card px-6 py-4 text-sm font-bold text-[#171717]">
+            Loading your ProofNest workspace...
+          </div>
         </div>
       )
     }
     if (!user) {
-      return (
-        <Login
-          onNavigate={handleNavigate}
-          onAuthSuccess={handleAuthSuccess}
-          {...themeProps}
-        />
-      )
+      return <Login onNavigate={handleNavigate} onAuthSuccess={handleAuthSuccess} />
     }
-    return (
-      <Dashboard
-        user={user}
-        onNavigate={handleNavigate}
-        onLogout={handleLogout}
-        {...themeProps}
-      />
-    )
+    return <Dashboard user={user} onLogout={handleLogout} />
   }
 
+  const primaryCtaAction = () => handleNavigate(user ? 'dashboard' : 'signup')
+
   return (
-    <div
-      className={`proofnest-app min-h-screen ${
-        isDark ? 'dark-theme' : 'light-theme'
-      }`}
-      data-theme={isDark ? 'dark' : 'light'}
-    >
-
+    <div className="min-h-screen bg-[#F7F7F2] text-[#171717]">
       {/* NAVBAR */}
-      <nav className="sticky top-0 z-50 border-b border-slate-200 bg-white/90 backdrop-blur-lg">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-4">
+      <header className="sticky top-0 z-40 border-b-2 border-[#171717] bg-[#F7F7F2]/95 backdrop-blur-sm">
+        <div className="mx-auto flex max-w-7xl items-center justify-between px-5 py-4 md:px-8">
+          <button
+            type="button"
+            onClick={() => handleNavigate('home')}
+            className="text-left"
+            aria-label="ProofNest Home"
+          >
+            <ProofNestLogo />
+          </button>
 
-          <a href="#home" className="flex items-center gap-2">
-            <div className="rounded-xl bg-emerald-900 p-2">
-              <ShieldCheck className="h-6 w-6 text-white" />
-            </div>
-            <span className="text-2xl font-extrabold tracking-tight text-emerald-950">
-              ProofNest
-            </span>
-          </a>
-
-          <div className="hidden items-center gap-8 md:flex">
-            <a href="#home" className="text-sm font-medium hover:text-emerald-700">
-              Home
-            </a>
-            <a href="#features" className="text-sm font-medium hover:text-emerald-700">
+          <nav className="hidden items-center gap-7 text-sm font-semibold md:flex">
+            <a href="#features" className="hover:underline">
               Features
             </a>
-            <a href="#about" className="text-sm font-medium hover:text-emerald-700">
-              About
+            <a href="#ai-assistant" className="hover:underline">
+              AI Assistant
             </a>
-          </div>
+            <a href="#warranty" className="hover:underline">
+              Warranty Protection
+            </a>
+            <a href="#documents" className="hover:underline">
+              Documents
+            </a>
+          </nav>
 
           <div className="hidden items-center gap-3 md:flex">
-
-            {/* THEME TOGGLE */}
-            <button
-              onClick={toggleTheme}
-              className="rounded-xl border border-slate-200 p-2.5 transition hover:bg-slate-100"
-              aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
-              title={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-            >
-              {isDark ? (
-                <Sun className="h-5 w-5 text-amber-400" />
-              ) : (
-                <Moon className="h-5 w-5 text-slate-700" />
-              )}
-            </button>
-
-            <button
-              onClick={() => handleNavigate('login')}
-              className="rounded-xl px-5 py-2.5 font-semibold text-emerald-900 hover:bg-emerald-50"
-            >
-              Log In
-            </button>
-
-            <button
-              onClick={() => handleNavigate('signup')}
-              className="rounded-xl bg-emerald-900 px-5 py-2.5 font-semibold text-white transition hover:bg-emerald-700"
-            >
-              Get Started
-            </button>
+            {user ? (
+              <button
+                type="button"
+                onClick={() => handleNavigate('dashboard')}
+                className="pn-btn-lime rounded-xl px-5 py-2.5 text-sm"
+              >
+                Open Dashboard
+              </button>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => handleNavigate('login')}
+                  className="pn-btn-outline rounded-xl px-4 py-2 text-sm"
+                >
+                  Log In
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleNavigate('signup')}
+                  className="pn-btn-lime rounded-xl px-5 py-2 text-sm"
+                >
+                  Get Started
+                </button>
+              </>
+            )}
           </div>
 
-          {/* MOBILE MENU BUTTON */}
-          <div className="flex items-center gap-3 md:hidden">
-
-            <button
-              onClick={toggleTheme}
-              className="rounded-xl border border-slate-200 p-2"
-              aria-label="Toggle theme"
-            >
-              {isDark ? (
-                <Sun className="h-5 w-5 text-amber-400" />
-              ) : (
-                <Moon className="h-5 w-5" />
-              )}
-            </button>
-
-            <button
-              onClick={() => setMenuOpen(!menuOpen)}
-              aria-label="Toggle menu"
-            >
-              {menuOpen ? <X /> : <Menu />}
-            </button>
-
-          </div>
+          <button
+            type="button"
+            onClick={() => setMenuOpen(!menuOpen)}
+            className="rounded-xl border-2 border-[#171717] bg-white p-2 md:hidden"
+            aria-label={menuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+          >
+            {menuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+          </button>
         </div>
 
         {menuOpen && (
-          <div className="flex flex-col gap-4 border-t border-slate-100 bg-white px-6 py-5 md:hidden">
-
-            <a href="#home" onClick={() => setMenuOpen(false)}>
-              Home
-            </a>
-
-            <a href="#features" onClick={() => setMenuOpen(false)}>
-              Features
-            </a>
-
-            <a href="#about" onClick={() => setMenuOpen(false)}>
-              About
-            </a>
-
-            <button
-              onClick={() => {
-                handleNavigate('login')
-                setMenuOpen(false)
-              }}
-              className="rounded-xl border border-emerald-900 px-5 py-3 text-emerald-900"
-            >
-              Log In
-            </button>
-
-            <button
-              onClick={() => {
-                handleNavigate('signup')
-                setMenuOpen(false)
-              }}
-              className="rounded-xl bg-emerald-900 px-5 py-3 text-white"
-            >
-              Get Started
-            </button>
-
+          <div className="border-t-2 border-[#171717] bg-white px-5 py-4 md:hidden">
+            <div className="flex flex-col gap-3 text-sm font-semibold">
+              <a href="#features" onClick={() => setMenuOpen(false)}>
+                Features
+              </a>
+              <a href="#ai-assistant" onClick={() => setMenuOpen(false)}>
+                AI Assistant
+              </a>
+              <a href="#warranty" onClick={() => setMenuOpen(false)}>
+                Warranty Protection
+              </a>
+              <a href="#documents" onClick={() => setMenuOpen(false)}>
+                Documents
+              </a>
+              <div className="mt-2 flex flex-col gap-2 pt-2 border-t border-[#ECEDE8]">
+                {user ? (
+                  <button
+                    type="button"
+                    onClick={() => handleNavigate('dashboard')}
+                    className="pn-btn-lime rounded-xl px-4 py-2.5 text-sm"
+                  >
+                    Open Dashboard
+                  </button>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => handleNavigate('login')}
+                      className="pn-btn-outline rounded-xl px-4 py-2.5 text-sm"
+                    >
+                      Log In
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleNavigate('signup')}
+                      className="pn-btn-lime rounded-xl px-4 py-2.5 text-sm"
+                    >
+                      Get Started
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
           </div>
         )}
-      </nav>
+      </header>
 
-      {/* HERO */}
-      <section id="home" className="relative overflow-hidden">
-
-        <div className="absolute -right-32 -top-32 h-96 w-96 rounded-full bg-emerald-100 blur-3xl" />
-
-        <div className="absolute -bottom-32 -left-32 h-96 w-96 rounded-full bg-green-100 blur-3xl" />
-
-        <div className="relative mx-auto grid max-w-7xl items-center gap-16 px-6 py-24 md:grid-cols-2 md:py-32">
-
-          <div>
-
-            <div className="mb-7 inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm font-semibold text-emerald-800">
-              <Sparkles className="h-4 w-4" />
-              Your personal product vault
-            </div>
-
-            <h1 className="text-5xl font-extrabold leading-tight tracking-tight text-emerald-950 md:text-6xl">
-              Every Purchase,
-              <span className="block text-emerald-600">
-                Safely Organized.
-              </span>
-            </h1>
-
-            <p className="mt-7 max-w-xl text-lg leading-8 text-slate-600">
-              Your products, invoices and warranties — all in one place.
-              Stay organized, protect your purchases and never miss an
-              important reminder.
-            </p>
-
-            <div className="mt-9 flex flex-wrap gap-4">
-
-              <button
-                onClick={() => handleNavigate('signup')}
-                className="flex items-center gap-2 rounded-xl bg-emerald-900 px-7 py-4 font-bold text-white shadow-lg shadow-emerald-900/20 transition hover:-translate-y-1 hover:bg-emerald-700"
-              >
-                Get Started
-                <ArrowRight className="h-5 w-5" />
-              </button>
-
-              <a
-                href="#features"
-                className="rounded-xl border border-slate-300 bg-white px-7 py-4 font-bold text-slate-700 transition hover:border-emerald-500 hover:text-emerald-800"
-              >
-                Explore Features
-              </a>
-
-            </div>
-
-            <div className="mt-10 flex flex-wrap gap-6 text-sm text-slate-600">
-
-              <span className="flex items-center gap-2">
-                <CheckCircle2 className="h-5 w-5 text-emerald-600" />
-                Easy to organize
-              </span>
-
-              <span className="flex items-center gap-2">
-                <CheckCircle2 className="h-5 w-5 text-emerald-600" />
-                All in one place
-              </span>
-
-            </div>
+      {/* HERO SECTION */}
+      <section className="mx-auto grid max-w-7xl items-center gap-12 px-5 py-14 md:grid-cols-12 md:px-8 md:py-20">
+        <div className="md:col-span-7 pn-animate-in">
+          <div className="inline-flex items-center gap-2 rounded-full border-2 border-[#171717] bg-[#B8FF3B] px-4 py-1.5 text-xs font-bold uppercase tracking-wider">
+            <ShieldCheck className="h-4 w-4" />
+            Personal Product Lifecycle Vault
           </div>
 
-          {/* DASHBOARD PREVIEW */}
-          <div className="relative">
+          <h1 className="mt-6 font-display text-4xl font-bold leading-[1.05] text-[#171717] sm:text-5xl lg:text-6xl">
+            Every product.
+            <br />
+            Every warranty.
+            <br />
+            <span className="inline-block rounded-xl bg-[#B8FF3B] px-3 py-0.5 border-2 border-[#171717] mt-1">
+              One place.
+            </span>
+          </h1>
 
-            <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl shadow-emerald-950/10 md:p-8">
-
-              <div className="flex items-center justify-between">
-
-                <div>
-                  <p className="text-sm text-slate-500">Your Overview</p>
-                  <h2 className="mt-1 text-2xl font-bold text-emerald-950">
-                    Welcome Back!
-                  </h2>
-                </div>
-
-                <div className="rounded-xl bg-emerald-50 p-3">
-                  <Package className="h-7 w-7 text-emerald-700" />
-                </div>
-
-              </div>
-
-              <div className="mt-8 grid grid-cols-2 gap-4">
-
-                <div className="rounded-2xl bg-emerald-50 p-5">
-                  <Package className="h-6 w-6 text-emerald-700" />
-
-                  <p className="mt-4 text-3xl font-extrabold text-emerald-950">
-                    12
-                  </p>
-
-                  <p className="mt-1 text-sm text-slate-600">
-                    Total Products
-                  </p>
-                </div>
-
-                <div className="rounded-2xl bg-blue-50 p-5">
-                  <ShieldCheck className="h-6 w-6 text-blue-700" />
-
-                  <p className="mt-4 text-3xl font-extrabold text-blue-950">
-                    08
-                  </p>
-
-                  <p className="mt-1 text-sm text-slate-600">
-                    Active Warranties
-                  </p>
-                </div>
-
-              </div>
-
-              <div className="mt-5 rounded-2xl border border-slate-100 p-5">
-
-                <div className="flex items-center justify-between">
-                  <h3 className="font-bold text-slate-800">
-                    Upcoming Alerts
-                  </h3>
-
-                  <Bell className="h-5 w-5 text-emerald-700" />
-                </div>
-
-                <div className="mt-5 flex items-center gap-4">
-
-                  <div className="rounded-xl bg-orange-50 p-3">
-                    <Clock className="h-6 w-6 text-orange-600" />
-                  </div>
-
-                  <div>
-                    <p className="font-semibold">Laptop Warranty</p>
-                    <p className="text-sm text-slate-500">
-                      Expires in 30 days
-                    </p>
-                  </div>
-
-                  <span className="ml-auto rounded-full bg-orange-50 px-3 py-1 text-xs font-bold text-orange-700">
-                    Soon
-                  </span>
-
-                </div>
-
-                <div className="mt-5 flex items-center gap-4">
-
-                  <div className="rounded-xl bg-green-50 p-3">
-                    <FileText className="h-6 w-6 text-green-700" />
-                  </div>
-
-                  <div>
-                    <p className="font-semibold">Invoice Stored</p>
-                    <p className="text-sm text-slate-500">
-                      Smartphone purchase
-                    </p>
-                  </div>
-
-                  <CheckCircle2 className="ml-auto h-5 w-5 text-emerald-600" />
-
-                </div>
-              </div>
-            </div>
-
-            <div className="absolute -bottom-6 -left-6 hidden rounded-2xl border border-emerald-100 bg-white p-4 shadow-xl sm:block">
-
-              <div className="flex items-center gap-3">
-
-                <div className="rounded-xl bg-emerald-100 p-2">
-                  <ShieldCheck className="h-6 w-6 text-emerald-800" />
-                </div>
-
-                <div>
-                  <p className="text-sm font-bold text-emerald-950">
-                    Your purchases
-                  </p>
-
-                  <p className="text-xs text-slate-500">
-                    Protected & Organized
-                  </p>
-                </div>
-
-              </div>
-            </div>
-
-          </div>
-        </div>
-      </section>
-
-      {/* FEATURES */}
-      <section id="features" className="bg-white px-6 py-24">
-
-        <div className="mx-auto max-w-7xl">
-
-          <div className="mx-auto max-w-2xl text-center">
-
-            <p className="font-bold uppercase tracking-widest text-emerald-700">
-              Everything in one place
-            </p>
-
-            <h2 className="mt-4 text-4xl font-extrabold tracking-tight text-emerald-950">
-              Take Control of Your Purchases
-            </h2>
-
-            <p className="mt-5 leading-7 text-slate-600">
-              No more searching through emails, folders or old receipts.
-              ProofNest keeps everything organized and accessible.
-            </p>
-
-          </div>
-
-          <div className="mt-16 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
-
-            {features.map((feature, index) => {
-              const Icon = feature.icon
-
-              return (
-                <div
-                  key={index}
-                  className="group rounded-2xl border border-slate-200 bg-white p-7 transition duration-300 hover:-translate-y-2 hover:border-emerald-200 hover:shadow-xl hover:shadow-emerald-900/5"
-                >
-
-                  <div className="inline-flex rounded-2xl bg-emerald-50 p-4 transition group-hover:bg-emerald-900">
-                    <Icon className="h-7 w-7 text-emerald-800 group-hover:text-white" />
-                  </div>
-
-                  <h3 className="mt-6 text-lg font-bold text-emerald-950">
-                    {feature.title}
-                  </h3>
-
-                  <p className="mt-3 text-sm leading-7 text-slate-600">
-                    {feature.description}
-                  </p>
-
-                </div>
-              )
-            })}
-
-          </div>
-        </div>
-      </section>
-
-      {/* ABOUT / CTA */}
-      <section id="about" className="bg-emerald-950 px-6 py-24">
-
-        <div className="mx-auto max-w-4xl text-center">
-
-          <ShieldCheck className="mx-auto h-12 w-12 text-emerald-300" />
-
-          <h2 className="mt-6 text-4xl font-extrabold text-white md:text-5xl">
-            Your Purchases Deserve Better.
-          </h2>
-
-          <p className="mx-auto mt-6 max-w-2xl leading-8 text-emerald-100/80">
-            From the moment you buy a product to the day you need its warranty
-            or repair details, ProofNest keeps your important information ready.
+          <p className="mt-6 max-w-xl text-base leading-relaxed text-[#666666] sm:text-lg">
+            Take control of everything you own. Organize your purchases, protect your
+            warranties and get intelligent product assistance with ProofNest.
           </p>
 
-          <button
-            onClick={() => handleNavigate('signup')}
-            className="mt-9 inline-flex items-center gap-2 rounded-xl bg-white px-8 py-4 font-bold text-emerald-950 transition hover:-translate-y-1 hover:bg-emerald-50"
-          >
-            Get Started
-            <ArrowRight className="h-5 w-5" />
-          </button>
+          <div className="mt-8 flex flex-wrap items-center gap-4">
+            <button
+              type="button"
+              onClick={primaryCtaAction}
+              className="pn-btn-lime inline-flex items-center gap-2 rounded-xl px-6 py-3.5 text-base"
+            >
+              {user ? 'Go to Dashboard' : 'Get Started'}
+              <ArrowRight className="h-5 w-5" />
+            </button>
 
+            <a
+              href="#features"
+              className="pn-btn-outline inline-flex items-center gap-2 rounded-xl px-6 py-3.5 text-base"
+            >
+              Explore Features
+            </a>
+          </div>
+
+          <div className="mt-8 flex flex-wrap gap-3 text-xs font-semibold text-[#171717]">
+            <span className="rounded-lg border border-[#171717] bg-white px-3 py-1.5">
+              Manual Product Registry
+            </span>
+            <span className="rounded-lg border border-[#171717] bg-white px-3 py-1.5">
+              GridFS Document Storage
+            </span>
+            <span className="rounded-lg border border-[#171717] bg-white px-3 py-1.5">
+              BYOK OpenRouter AI
+            </span>
+          </div>
+        </div>
+
+        <div className="md:col-span-5">
+          <HeroVaultIllustration />
+        </div>
+      </section>
+
+      {/* FEATURE OVERVIEW GRID */}
+      <section id="features" className="mx-auto max-w-7xl px-5 py-14 md:px-8">
+        <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-widest text-[#666666]">
+              Platform Overview
+            </p>
+            <h2 className="mt-2 font-display text-3xl font-bold sm:text-4xl">
+              Built for real product ownership.
+            </h2>
+          </div>
+          <p className="max-w-md text-sm text-[#666666]">
+            No scattered PDFs, no forgotten expiry dates, and no guesswork when a device
+            needs service.
+          </p>
+        </div>
+
+        <div className="mt-10 grid gap-6 md:grid-cols-12">
+          {/* Card 1 - Dark */}
+          <div className="pn-card-dark pn-card-hover p-7 md:col-span-7">
+            <div className="inline-flex rounded-xl bg-[#B8FF3B] p-3 text-[#171717]">
+              <Package className="h-6 w-6" />
+            </div>
+            <h3 className="mt-5 font-display text-2xl font-bold">
+              Structured Product Management
+            </h3>
+            <p className="mt-3 max-w-xl text-sm leading-relaxed text-white/75">
+              Register laptops, appliances, phones, and electronics with purchase dates,
+              prices, brands, categories, and warranty durations in seconds.
+            </p>
+          </div>
+
+          {/* Card 2 - Lime */}
+          <div className="pn-card-lime pn-card-hover p-7 md:col-span-5">
+            <div className="inline-flex rounded-xl border-2 border-[#171717] bg-white p-3">
+              <Sparkles className="h-6 w-6 text-[#171717]" />
+            </div>
+            <h3 className="mt-5 font-display text-2xl font-bold">
+              Grounded AI Assistant
+            </h3>
+            <p className="mt-3 text-sm leading-relaxed text-[#171717]/80">
+              Ask about expiring warranties, total purchase value, or specific devices—answered
+              directly from your saved ProofNest portfolio.
+            </p>
+          </div>
+
+          {/* Card 3 - White */}
+          <div className="pn-card pn-card-hover p-7 md:col-span-4">
+            <div className="inline-flex rounded-xl border-2 border-[#171717] bg-[#ECEDE8] p-3">
+              <Bell className="h-6 w-6" />
+            </div>
+            <h3 className="mt-5 font-display text-xl font-bold">
+              Warranty Alerts
+            </h3>
+            <p className="mt-2.5 text-sm leading-relaxed text-[#666666]">
+              Track active, expiring-soon, and expired warranties using consistent
+              Asia/Kolkata calendar calculations.
+            </p>
+          </div>
+
+          {/* Card 4 - Muted Grey */}
+          <div className="pn-card-muted pn-card-hover p-7 md:col-span-4">
+            <div className="inline-flex rounded-xl border-2 border-[#171717] bg-white p-3">
+              <FileText className="h-6 w-6" />
+            </div>
+            <h3 className="mt-5 font-display text-xl font-bold">
+              Secure Document Vault
+            </h3>
+            <p className="mt-2.5 text-sm leading-relaxed text-[#666666]">
+              Attach PDF and image invoices directly to products and download them anytime
+              with strict user-ownership enforcement.
+            </p>
+          </div>
+
+          {/* Card 5 - White */}
+          <div className="pn-card pn-card-hover p-7 md:col-span-4">
+            <div className="inline-flex rounded-xl border-2 border-[#171717] bg-[#B8FF3B] p-3">
+              <Wrench className="h-6 w-6" />
+            </div>
+            <h3 className="mt-5 font-display text-xl font-bold">
+              Repair & Claim Log
+            </h3>
+            <p className="mt-2.5 text-sm leading-relaxed text-[#666666]">
+              Record service tickets, repair costs, status updates, and claim notes alongside
+              each registered item.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      {/* DEEP DIVE SECTIONS */}
+      <section className="mx-auto max-w-7xl space-y-8 px-5 py-8 md:px-8">
+        {/* Product Management & Warranty */}
+        <div
+          id="warranty"
+          className="pn-card grid items-center gap-8 p-7 md:grid-cols-2 md:p-10"
+        >
+          <div>
+            <span className="inline-block rounded-lg border border-[#171717] bg-[#ECEDE8] px-3 py-1 text-xs font-bold uppercase tracking-wider">
+              Warranty Protection
+            </span>
+            <h3 className="mt-4 font-display text-3xl font-bold">
+              Know what&apos;s covered before it&apos;s too late.
+            </h3>
+            <p className="mt-3 text-sm leading-relaxed text-[#666666]">
+              ProofNest calculates remaining warranty days accurately, flags products
+              expiring within 30 days, and surfaces your closest upcoming deadline right on
+              your dashboard.
+            </p>
+            <ul className="mt-5 space-y-2.5 text-sm font-medium">
+              <li className="flex items-center gap-2.5">
+                <CheckCircle2 className="h-4 w-4 shrink-0 text-[#171717]" />
+                Active, expiring soon, expired, and no-warranty breakdown
+              </li>
+              <li className="flex items-center gap-2.5">
+                <CheckCircle2 className="h-4 w-4 shrink-0 text-[#171717]" />
+                Visual warranty timeline across your registered products
+              </li>
+              <li className="flex items-center gap-2.5">
+                <CheckCircle2 className="h-4 w-4 shrink-0 text-[#171717]" />
+                In-app milestone reminders (30d, 7d, 3d, 1d, 0d)
+              </li>
+            </ul>
+          </div>
+
+          <div className="pn-card-muted p-6">
+            <div className="space-y-3">
+              <div className="flex items-center justify-between rounded-xl border-2 border-[#171717] bg-white p-4">
+                <div>
+                  <p className="font-bold">Active Coverage</p>
+                  <p className="text-xs text-[#666666]">More than 30 days remaining</p>
+                </div>
+                <span className="rounded-full border border-[#171717] bg-[#B8FF3B] px-3 py-1 text-xs font-bold">
+                  Active
+                </span>
+              </div>
+              <div className="flex items-center justify-between rounded-xl border-2 border-[#171717] bg-white p-4">
+                <div>
+                  <p className="font-bold">Expiring Soon</p>
+                  <p className="text-xs text-[#666666]">Within the next 30 days</p>
+                </div>
+                <span className="rounded-full border border-[#171717] bg-amber-200 px-3 py-1 text-xs font-bold">
+                  Action Needed
+                </span>
+              </div>
+              <div className="flex items-center justify-between rounded-xl border-2 border-[#171717] bg-[#171717] p-4 text-white">
+                <div>
+                  <p className="font-bold">Expired</p>
+                  <p className="text-xs text-white/70">Historical record preserved</p>
+                </div>
+                <span className="rounded-full bg-white/15 px-3 py-1 text-xs font-bold">
+                  Archived
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* AI Assistant & Document Storage */}
+        <div className="grid gap-8 md:grid-cols-2">
+          <div id="ai-assistant" className="pn-card-dark p-7 md:p-9">
+            <span className="inline-block rounded-lg bg-[#B8FF3B] px-3 py-1 text-xs font-bold uppercase tracking-wider text-[#171717]">
+              AI Assistant (BYOK)
+            </span>
+            <h3 className="mt-4 font-display text-2xl font-bold">
+              Ask questions across your entire vault.
+            </h3>
+            <p className="mt-3 text-sm leading-relaxed text-white/75">
+              Connect your own OpenRouter API key in Settings—or rely on ProofNest&apos;s
+              deterministic grounded fallback—to query warranties, purchase spending, and
+              product details without leaving your workspace.
+            </p>
+            <button
+              type="button"
+              onClick={primaryCtaAction}
+              className="pn-btn-lime mt-6 inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm"
+            >
+              Try AI Assistant
+              <ArrowRight className="h-4 w-4" />
+            </button>
+          </div>
+
+          <div id="documents" className="pn-card p-7 md:p-9">
+            <span className="inline-block rounded-lg border border-[#171717] bg-[#ECEDE8] px-3 py-1 text-xs font-bold uppercase tracking-wider">
+              Document Storage
+            </span>
+            <h3 className="mt-4 font-display text-2xl font-bold">
+              Original invoices, safely attached.
+            </h3>
+            <p className="mt-3 text-sm leading-relaxed text-[#666666]">
+              Upload PDF invoices and receipt images directly to MongoDB GridFS, link them
+              to any registered product, and download them whenever you need proof of
+              purchase.
+            </p>
+            <button
+              type="button"
+              onClick={primaryCtaAction}
+              className="pn-btn-dark mt-6 inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm"
+            >
+              Open Document Vault
+              <ArrowRight className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {/* FINAL CTA */}
+      <section className="mx-auto max-w-7xl px-5 py-14 md:px-8">
+        <div className="pn-card-lime flex flex-col justify-between gap-6 p-8 md:flex-row md:items-center md:p-12">
+          <div className="max-w-xl">
+            <h2 className="font-display text-3xl font-bold sm:text-4xl">
+              Ready to organize everything you own?
+            </h2>
+            <p className="mt-3 text-sm leading-relaxed text-[#171717]/80 sm:text-base">
+              Create your private ProofNest vault and keep your products, warranties,
+              repairs, and invoices in one place.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-3">
+            <button
+              type="button"
+              onClick={primaryCtaAction}
+              className="pn-btn-dark inline-flex items-center gap-2 rounded-xl px-6 py-3.5 text-base"
+            >
+              {user ? 'Open Dashboard' : 'Create Free Account'}
+              <ArrowRight className="h-5 w-5" />
+            </button>
+          </div>
         </div>
       </section>
 
       {/* FOOTER */}
-      <footer className="bg-white px-6 py-8">
-
-        <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-4 sm:flex-row">
-
-          <div className="flex items-center gap-2">
-            <ShieldCheck className="h-6 w-6 text-emerald-800" />
-            <span className="font-extrabold text-emerald-950">
-              ProofNest
-            </span>
+      <footer className="border-t-2 border-[#171717] bg-white">
+        <div className="mx-auto flex max-w-7xl flex-col justify-between gap-6 px-5 py-8 sm:flex-row sm:items-center md:px-8">
+          <ProofNestLogo size="sm" />
+          <div className="flex flex-wrap items-center gap-6 text-sm font-medium text-[#666666]">
+            <a href="#features" className="hover:text-[#171717]">
+              Features
+            </a>
+            <a href="#warranty" className="hover:text-[#171717]">
+              Warranties
+            </a>
+            <a href="#ai-assistant" className="hover:text-[#171717]">
+              AI Assistant
+            </a>
+            <button
+              type="button"
+              onClick={() => handleNavigate(user ? 'dashboard' : 'login')}
+              className="font-semibold text-[#171717] hover:underline"
+            >
+              {user ? 'Dashboard' : 'Log In'}
+            </button>
           </div>
-
-          <p className="text-sm text-slate-500">
-            © 2026 ProofNest. Every Purchase, Safely Organized.
-          </p>
-
         </div>
       </footer>
-
     </div>
   )
 }

@@ -1,22 +1,184 @@
 const mongoose = require("mongoose");
-const { Document, Product, UserAiCredential } = require("../models");
+const { Document, Product, Repair, UserAiCredential } = require("../models");
 const AppError = require("../utils/AppError");
 const { validateUploadedFile } = require("../utils/fileValidation");
 const { decryptSecret } = require("../utils/encryption");
 const gridfsService = require("../services/gridfsService");
+const { retrieveUserRagContext } = require("../services/ragRetrievalService");
 
 const MAX_CHAT_MESSAGE_CHARS = 2000;
 const MAX_HISTORY_ITEMS = 10;
 const MAX_CONTEXT_TEXT_CHARS = 8000;
+const MAX_CHAT_PRODUCTS = 100;
+
+const formatDateInTimezone = (dateValue, timeZone) => {
+  if (!dateValue) return null;
+  const parsed = new Date(dateValue);
+  if (Number.isNaN(parsed.getTime())) return null;
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(parsed);
+};
+
+const diffDaysCalendar = (fromDateStr, toDateStr) => {
+  if (!fromDateStr || !toDateStr) return null;
+  const [fy, fm, fd] = fromDateStr.split("-").map(Number);
+  const [ty, tm, td] = toDateStr.split("-").map(Number);
+  const fromUtc = Date.UTC(fy, fm - 1, fd);
+  const toUtc = Date.UTC(ty, tm - 1, td);
+  return Math.round((toUtc - fromUtc) / 86400000);
+};
+
+const buildUserProductPortfolioContext = async (ProductModel, userId, RepairModel = Repair) => {
+  const timeZone = process.env.APP_TIMEZONE || "Asia/Kolkata";
+  const todayStr = formatDateInTimezone(new Date(), timeZone);
+  const [rawProducts, rawRepairs] = await Promise.all([
+    ProductModel.find({ user: userId })
+      .select("name brand model category purchaseDate purchasePrice warrantyExpiry status notes")
+      .sort({ createdAt: -1 })
+      .lean(),
+    RepairModel && typeof RepairModel.find === "function"
+      ? RepairModel.find({ user: userId })
+          .select("product issue repairCost repairDate status notes")
+          .sort({ repairDate: -1, createdAt: -1 })
+          .lean()
+      : Promise.resolve([]),
+  ]);
+
+  const repairsByProduct = new Map();
+  let totalRepairCost = 0;
+  for (const r of rawRepairs || []) {
+    const pid = r.product ? r.product.toString() : null;
+    const cost =
+      typeof r.repairCost === "number" && Number.isFinite(r.repairCost) ? r.repairCost : 0;
+    totalRepairCost += cost;
+    if (pid) {
+      if (!repairsByProduct.has(pid)) repairsByProduct.set(pid, []);
+      repairsByProduct.get(pid).push({
+        issue: r.issue,
+        repairCost: cost,
+        repairDate: formatDateInTimezone(r.repairDate, timeZone),
+        status: r.status || "requested",
+        notes: r.notes || null,
+      });
+    }
+  }
+
+  let totalPurchaseValue = 0;
+  let activeWarrantiesCount = 0;
+  let expiringSoonCount = 0;
+  let expiredCount = 0;
+  let noWarrantyCount = 0;
+  let closestUpcomingExpiry = null;
+
+  const allProducts = rawProducts.map((p) => {
+    const purchaseDate = formatDateInTimezone(p.purchaseDate, timeZone);
+    const warrantyExpiry = formatDateInTimezone(p.warrantyExpiry, timeZone);
+    const daysRemaining = warrantyExpiry ? diffDaysCalendar(todayStr, warrantyExpiry) : null;
+
+    let warrantyStatus = "no_warranty";
+    if (daysRemaining !== null) {
+      if (daysRemaining < 0) {
+        warrantyStatus = "expired";
+        expiredCount += 1;
+      } else if (daysRemaining <= 30) {
+        warrantyStatus = "expiring_soon";
+        activeWarrantiesCount += 1;
+        expiringSoonCount += 1;
+      } else {
+        warrantyStatus = "active";
+        activeWarrantiesCount += 1;
+      }
+
+      if (
+        daysRemaining >= 0 &&
+        (!closestUpcomingExpiry || daysRemaining < closestUpcomingExpiry.daysRemaining)
+      ) {
+        closestUpcomingExpiry = {
+          productName: p.name,
+          warrantyExpiry,
+          daysRemaining,
+        };
+      }
+    } else {
+      noWarrantyCount += 1;
+    }
+
+    const purchasePrice =
+      typeof p.purchasePrice === "number" && Number.isFinite(p.purchasePrice)
+        ? p.purchasePrice
+        : null;
+    if (purchasePrice !== null) {
+      totalPurchaseValue += purchasePrice;
+    }
+
+    const productIdStr = p._id.toString();
+    const productRepairs = repairsByProduct.get(productIdStr) || [];
+    const productRepairCost =
+      Math.round(productRepairs.reduce((sum, r) => sum + r.repairCost, 0) * 100) / 100;
+
+    return {
+      id: productIdStr,
+      name: p.name,
+      brand: p.brand || null,
+      model: p.model || null,
+      category: p.category || null,
+      purchaseDate,
+      purchasePrice,
+      warrantyExpiry,
+      warrantyStatus,
+      daysRemaining,
+      status: p.status || null,
+      notes: p.notes || null,
+      repairCount: productRepairs.length,
+      totalRepairCost: productRepairCost,
+      repairs: productRepairs.slice(0, 10),
+    };
+  });
+
+  const products = allProducts.slice(0, MAX_CHAT_PRODUCTS);
+  const roundedPurchase = Math.round(totalPurchaseValue * 100) / 100;
+  const roundedRepairs = Math.round(totalRepairCost * 100) / 100;
+
+  return {
+    products,
+    summary: {
+      totalProducts: allProducts.length,
+      includedProductsCount: products.length,
+      productsTruncated: allProducts.length > MAX_CHAT_PRODUCTS,
+      totalPurchaseValue: roundedPurchase,
+      totalRepairsCount: (rawRepairs || []).length,
+      totalRepairCost: roundedRepairs,
+      totalCombinedCost: Math.round((roundedPurchase + roundedRepairs) * 100) / 100,
+      activeWarrantiesCount,
+      expiringSoonCount,
+      expiredCount,
+      noWarrantyCount,
+      closestUpcomingExpiry,
+      asOfDate: todayStr,
+      timeZone,
+    },
+  };
+};
 
 const createAiController = ({
   aiClient,
   DocumentModel = Document,
   ProductModel = Product,
+  RepairModel = Repair,
   CredentialModel = UserAiCredential,
   encryptionKey = process.env.USER_AI_KEY_ENCRYPTION_KEY,
+  ocrEnabled,
   storage = gridfsService,
 }) => {
+  const isOcrEnabled =
+    typeof ocrEnabled === "boolean"
+      ? ocrEnabled
+      : process.env.ENABLE_OCR === "true" ||
+        (process.env.NODE_ENV === "test" && process.env.ENABLE_OCR !== "false");
   const getUserOpenRouterKey = async (userId) => {
     const cred = await CredentialModel.findOne({
       user: userId,
@@ -74,6 +236,16 @@ const createAiController = ({
 
   const extractDocument = async (req, res, next) => {
     try {
+      if (!isOcrEnabled) {
+        return next(
+          new AppError(
+            "Invoice OCR is temporarily unavailable. Please enter product details manually.",
+            503,
+            "OCR_DISABLED"
+          )
+        );
+      }
+
       const resolved = await resolveFileInput(req);
       if (!resolved) {
         return next(
@@ -229,8 +401,9 @@ const createAiController = ({
             }))
         : [];
 
-      // Never trust client-supplied document_context. Build context strictly from verified DB ownership.
-      let verifiedContext = null;
+      // Never trust client-supplied document_context. Build RAG context strictly from verified DB ownership.
+      let focusedDocument = null;
+      let focusedProductId = null;
 
       if (body.documentId) {
         if (!mongoose.Types.ObjectId.isValid(body.documentId)) {
@@ -246,18 +419,10 @@ const createAiController = ({
         if (!doc) {
           return next(new AppError("Document not found", 404, "NOT_FOUND"));
         }
-
-        verifiedContext = {
-          documentId: doc._id.toString(),
-          title: doc.title,
-          type: doc.type,
-          fileName: doc.fileName,
-          extractedData: doc.extractedData || null,
-          extractedText: doc.extractedText
-            ? doc.extractedText.slice(0, MAX_CONTEXT_TEXT_CHARS)
-            : "",
-          product: doc.product || null,
-        };
+        focusedDocument = doc;
+        if (doc.product && doc.product._id) {
+          focusedProductId = doc.product._id.toString();
+        }
       } else if (body.productId) {
         if (!mongoose.Types.ObjectId.isValid(body.productId)) {
           return next(new AppError("Product not found", 404, "NOT_FOUND"));
@@ -270,27 +435,52 @@ const createAiController = ({
         if (!product) {
           return next(new AppError("Product not found", 404, "NOT_FOUND"));
         }
+        focusedProductId = product._id.toString();
+      }
 
+      const ragContext = await retrieveUserRagContext({
+        userId,
+        message,
+        history,
+        focusedProductId,
+        focusedDocumentId: focusedDocument ? focusedDocument._id.toString() : null,
+        ocrEnabled: isOcrEnabled,
+        ProductModel,
+        RepairModel,
+        DocumentModel,
+      });
+
+      let verifiedContext = {
+        ...ragContext,
+      };
+
+      if (focusedDocument) {
+        verifiedContext = {
+          ...verifiedContext,
+          documentId: focusedDocument._id.toString(),
+          title: focusedDocument.title,
+          type: focusedDocument.type,
+          fileName: focusedDocument.fileName,
+          extractedData: focusedDocument.extractedData || null,
+          extractedText: focusedDocument.extractedText
+            ? focusedDocument.extractedText.slice(0, MAX_CONTEXT_TEXT_CHARS)
+            : "",
+          product: focusedDocument.product || null,
+        };
+      } else if (focusedProductId) {
+        const focusedProduct = ragContext.products.find((p) => p.id === focusedProductId) || null;
         const relatedDocs = await DocumentModel.find({
           user: userId,
-          product: product._id,
+          product: focusedProductId,
         })
           .select("title type fileName extractedData")
           .limit(10)
           .lean();
 
         verifiedContext = {
-          product: {
-            id: product._id.toString(),
-            name: product.name,
-            brand: product.brand,
-            model: product.model,
-            category: product.category,
-            purchaseDate: product.purchaseDate,
-            warrantyExpiry: product.warrantyExpiry,
-            status: product.status,
-          },
-          documents: relatedDocs,
+          ...verifiedContext,
+          product: focusedProduct,
+          documents: ragContext.documents.length > 0 ? ragContext.documents : relatedDocs,
         };
       }
 
@@ -383,4 +573,4 @@ const createAiController = ({
   };
 };
 
-module.exports = { createAiController };
+module.exports = { createAiController, buildUserProductPortfolioContext };

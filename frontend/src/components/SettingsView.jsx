@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import { CheckCircle2, KeyRound, ShieldCheck, Trash2 } from 'lucide-react'
+import { CheckCircle2, KeyRound, LogOut, ShieldCheck, Trash2 } from 'lucide-react'
 import { aiApi } from '../api/client'
 
-function SettingsView({ user, credentialStatus, onCredentialChange }) {
+function SettingsView({ user, credentialStatus, onCredentialChange, onLogout }) {
   const [apiKeyInput, setApiKeyInput] = useState('')
   const [saving, setSaving] = useState(false)
   const [verifying, setVerifying] = useState(false)
@@ -76,36 +76,61 @@ function SettingsView({ user, credentialStatus, onCredentialChange }) {
   }
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6 p-5 md:p-8">
-      <div className="rounded-2xl border border-slate-200 bg-white p-6">
-        <h2 className="text-xl font-bold text-slate-900">Account</h2>
-        <div className="mt-4 grid gap-4 sm:grid-cols-2">
+    <div className="mx-auto max-w-4xl space-y-6 p-5 md:p-8 pn-animate-in">
+      <div className="pn-card p-6">
+        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
           <div>
-            <p className="text-xs font-bold uppercase text-slate-400">Name</p>
-            <p className="mt-1 font-semibold text-slate-800">{user?.name || 'User'}</p>
+            <span className="inline-block rounded-lg border border-[#171717] bg-[#ECEDE8] px-3 py-1 text-xs font-bold uppercase tracking-wider">
+              Profile & Session
+            </span>
+            <h2 className="mt-3 font-display text-2xl font-bold text-[#171717]">Account</h2>
           </div>
-          <div>
-            <p className="text-xs font-bold uppercase text-slate-400">Email</p>
-            <p className="mt-1 font-semibold text-slate-800">{user?.email || ''}</p>
+
+          {onLogout && (
+            <button
+              type="button"
+              onClick={onLogout}
+              className="pn-btn-outline inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs"
+            >
+              <LogOut className="h-4 w-4" />
+              Log Out
+            </button>
+          )}
+        </div>
+
+        <div className="mt-5 grid gap-4 sm:grid-cols-2">
+          <div className="rounded-xl border-2 border-[#171717] bg-[#F7F7F2] p-4">
+            <p className="text-xs font-bold uppercase tracking-wider text-[#666666]">Name</p>
+            <p className="mt-1 font-display text-base font-bold text-[#171717]">
+              {user?.name || 'User'}
+            </p>
+          </div>
+          <div className="rounded-xl border-2 border-[#171717] bg-[#F7F7F2] p-4">
+            <p className="text-xs font-bold uppercase tracking-wider text-[#666666]">Email</p>
+            <p className="mt-1 font-display text-base font-bold text-[#171717]">
+              {user?.email || ''}
+            </p>
           </div>
         </div>
       </div>
 
-      <div className="rounded-2xl border border-slate-200 bg-white p-6">
-        <div className="flex items-start justify-between gap-4">
+      <div className="pn-card p-6">
+        <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <h2 className="flex items-center gap-2 text-xl font-bold text-slate-900">
-              <KeyRound className="h-5 w-5 text-emerald-700" />
+            <h2 className="flex items-center gap-2 font-display text-xl font-bold text-[#171717]">
+              <KeyRound className="h-5 w-5" />
               AI Provider Settings
             </h2>
-            <p className="mt-1 text-sm text-slate-500">Provider: OpenRouter (Bring Your Own Key)</p>
+            <p className="mt-1 text-sm text-[#666666]">
+              Provider: OpenRouter (Bring Your Own Key)
+            </p>
           </div>
 
           <span
-            className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold ${
+            className={`inline-flex items-center gap-1.5 rounded-full border-2 border-[#171717] px-3.5 py-1 text-xs font-bold ${
               credentialStatus?.configured
-                ? 'bg-emerald-50 text-emerald-800'
-                : 'bg-slate-100 text-slate-600'
+                ? 'bg-[#B8FF3B] text-[#171717]'
+                : 'bg-[#ECEDE8] text-[#171717]'
             }`}
           >
             <CheckCircle2 className="h-3.5 w-3.5" />
@@ -114,15 +139,17 @@ function SettingsView({ user, credentialStatus, onCredentialChange }) {
         </div>
 
         {!credentialStatus?.configured ? (
-          <p className="mt-4 rounded-xl border border-amber-200 bg-amber-50/70 p-4 text-sm text-amber-900">
-            Add your own OpenRouter API key to use ProofNest AI features. Your AI usage is
-            charged to your own OpenRouter account, not ProofNest.
+          <p className="mt-4 rounded-xl border-2 border-[#171717] bg-[#F7F7F2] p-4 text-sm text-[#171717]">
+            Add your own OpenRouter API key to use live ProofNest AI Assistant features. Your AI
+            usage is billed to your own OpenRouter account, never to ProofNest.
           </p>
         ) : (
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border-2 border-[#171717] bg-[#F7F7F2] p-4">
             <div>
-              <p className="text-xs font-bold uppercase text-slate-500">Saved API Key</p>
-              <p className="mt-1 font-mono text-sm font-semibold text-slate-800">
+              <p className="text-xs font-bold uppercase tracking-wider text-[#666666]">
+                Saved API Key (Encrypted)
+              </p>
+              <p className="mt-1 font-mono text-sm font-bold text-[#171717]">
                 ••••••••••••••••{credentialStatus.maskedSuffix || ''}
               </p>
             </div>
@@ -130,7 +157,7 @@ function SettingsView({ user, credentialStatus, onCredentialChange }) {
               type="button"
               onClick={handleRemove}
               disabled={removing}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-red-200 px-3.5 py-2 text-xs font-bold text-red-700 transition hover:bg-red-50 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-xl border-2 border-[#171717] bg-white px-3.5 py-2 text-xs font-bold text-red-700 hover:bg-red-50 disabled:opacity-50"
             >
               <Trash2 className="h-4 w-4" />
               {removing ? 'Removing...' : 'Remove API Key'}
@@ -140,51 +167,54 @@ function SettingsView({ user, credentialStatus, onCredentialChange }) {
 
         <form onSubmit={handleSave} className="mt-5 space-y-4">
           <div>
-            <label className="mb-1.5 block text-sm font-semibold text-slate-700">
-              {credentialStatus?.configured ? 'Replace OpenRouter API Key' : 'OpenRouter API Key'}
+            <label
+              htmlFor="openrouter-api-key"
+              className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-[#171717]"
+            >
+              {credentialStatus?.configured
+                ? 'Replace OpenRouter API Key'
+                : 'OpenRouter API Key'}
             </label>
             <input
+              id="openrouter-api-key"
               type="password"
               value={apiKeyInput}
               onChange={(e) => setApiKeyInput(e.target.value)}
               placeholder="sk-or-v1-..."
               autoComplete="off"
-              className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none focus:border-emerald-600"
+              className="w-full rounded-xl border-2 border-[#171717] bg-white px-4 py-2.5 text-sm outline-none focus:ring-2 focus:ring-[#B8FF3B]"
             />
           </div>
 
           {feedback.text && (
-            <p
-              className={`rounded-xl p-3 text-sm ${
+            <div
+              role="status"
+              className={`rounded-xl border-2 border-[#171717] p-3 text-sm font-medium ${
                 feedback.type === 'success'
-                  ? 'bg-emerald-50 text-emerald-800'
-                  : 'bg-red-50 text-red-700'
+                  ? 'bg-[#B8FF3B]/40 text-[#171717]'
+                  : 'bg-red-50 text-red-800'
               }`}
             >
               {feedback.text}
-            </p>
+            </div>
           )}
 
           <div className="flex flex-wrap gap-3">
             <button
               type="submit"
               disabled={saving || !apiKeyInput.trim()}
-              className="inline-flex items-center gap-2 rounded-xl bg-emerald-900 px-5 py-2.5 text-sm font-bold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
+              className="pn-btn-lime rounded-xl px-5 py-2.5 text-sm disabled:cursor-not-allowed disabled:opacity-50"
             >
-              <ShieldCheck className="h-4 w-4" />
-              {saving
-                ? 'Encrypting & Saving...'
-                : credentialStatus?.configured
-                ? 'Update API Key'
-                : 'Save API Key'}
+              {saving ? 'Saving...' : 'Save API Key'}
             </button>
 
             <button
               type="button"
               onClick={handleVerify}
               disabled={verifying || (!apiKeyInput.trim() && !credentialStatus?.configured)}
-              className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+              className="pn-btn-outline inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm disabled:cursor-not-allowed disabled:opacity-50"
             >
+              <ShieldCheck className="h-4 w-4" />
               {verifying ? 'Verifying...' : 'Verify Key'}
             </button>
           </div>

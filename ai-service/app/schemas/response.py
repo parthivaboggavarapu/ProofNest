@@ -95,8 +95,10 @@ class ChatResponse(BaseModel):
     success: bool
     reply: str
     sources: List[str] = Field(default_factory=list, description="Referenced document segments, line numbers, or records")
+    source_details: List[Dict[str, Any]] = Field(default_factory=list, description="Structured source metadata for UI attribution")
     confidence: float = Field(default=1.0, ge=0.0, le=1.0)
     is_grounded: bool = Field(default=True, description="Whether answer is strictly grounded in provided context")
     used_fallback: bool = Field(default=False, description="Whether local grounded fallback was used instead of external LLM")
+    provider_status: str = Field(default="fallback", description="'llm' when OpenRouter succeeded, 'fallback' when local grounded engine was used")
     warnings: List[str] = Field(default_factory=list)
     errors: List[str] = Field(default_factory=list)
