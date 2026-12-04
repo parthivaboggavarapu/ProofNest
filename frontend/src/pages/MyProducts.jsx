@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   AlertTriangle,
   CalendarDays,
@@ -156,8 +156,11 @@ function MyProducts({
   onDeleteProduct,
   onDeleteDocument,
   onOpenAiAssistant,
+  autoOpenAdd = false,
+  onConsumeAutoOpenAdd,
+  initialSearch = '',
 }) {
-  const [search, setSearch] = useState('')
+  const [search, setSearch] = useState(initialSearch)
   const [filter, setFilter] = useState('All')
   const [sortBy, setSortBy] = useState('newest')
   const [showForm, setShowForm] = useState(false)
@@ -172,6 +175,30 @@ function MyProducts({
   const [formError, setFormError] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [formData, setFormData] = useState(EMPTY_FORM)
+
+  useEffect(() => {
+    if (!autoOpenAdd) return
+    const timer = setTimeout(() => {
+      setEditingProduct(null)
+      setFormData(EMPTY_FORM)
+      setInvoice(null)
+      setUploadedDocumentId(null)
+      setOcrStatus('idle')
+      setOcrMessage('')
+      setFormError('')
+      setShowForm(true)
+      if (onConsumeAutoOpenAdd) onConsumeAutoOpenAdd()
+    }, 0)
+    return () => clearTimeout(timer)
+  }, [autoOpenAdd, onConsumeAutoOpenAdd])
+
+  useEffect(() => {
+    if (!initialSearch) return
+    const timer = setTimeout(() => {
+      setSearch(initialSearch)
+    }, 0)
+    return () => clearTimeout(timer)
+  }, [initialSearch])
 
   const suggestions = getProductSuggestions(formData.name)
 

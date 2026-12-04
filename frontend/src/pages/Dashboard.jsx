@@ -1,18 +1,26 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  ArrowUpRight,
+  ArrowRight,
+  Award,
   Bell,
+  Calendar,
+  ChevronsLeft,
+  ChevronsRight,
   Clock,
+  Download,
+  FileImage,
   FileText,
-  LayoutDashboard,
+  LayoutGrid,
   LogOut,
   Menu,
   Package,
   Plus,
+  Search,
   Settings,
-  ShieldAlert,
   ShieldCheck,
+  Smartphone,
   Sparkles,
+  Trash2,
   Wrench,
   X,
 } from 'lucide-react'
@@ -23,7 +31,10 @@ import DocumentsView from '../components/DocumentsView'
 import RepairHistoryView from '../components/RepairHistoryView'
 import AiAssistantView from '../components/AiAssistantView'
 import SettingsView from '../components/SettingsView'
-import { ProofNestLogo } from '../components/ProofNestLogo'
+import {
+  ProductVaultIllustration,
+  ProofNestLogo,
+} from '../components/ProofNestLogo'
 import {
   aiApi,
   documentsApi,
@@ -60,9 +71,29 @@ function computeWarrantyExpiry(purchaseDate, warrantyDuration) {
   return undefined
 }
 
+function formatReadableDate(value) {
+  if (!value) return 'Purchase date not set'
+  const parsed = new Date(value)
+  if (Number.isNaN(parsed.getTime())) return 'Purchase date not set'
+  return parsed.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  })
+}
+
+function formatFileSize(bytes) {
+  if (!bytes || typeof bytes !== 'number' || bytes <= 0) return 'Stored'
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
 function formatProductForUi(product) {
   const purchaseKey = toCalendarDateKey(product.purchaseDate)
-  const purchaseLabel = purchaseKey ? `Purchased ${purchaseKey}` : 'Purchase date not set'
+  const purchaseLabel = purchaseKey
+    ? `Purchased: ${formatReadableDate(product.purchaseDate)}`
+    : 'Purchase date not set'
   const warrantyInfo = evaluateWarrantyStatus(product)
 
   let displayStatus = warrantyInfo.label
@@ -83,9 +114,26 @@ function formatProductForUi(product) {
   }
 }
 
+const PAGE_SUBTITLES = {
+  Dashboard: 'Your product vault, warranties and documents in one place.',
+  'My Products': 'Search, organize, edit and protect your registered items.',
+  'Warranty Alerts': 'Track active coverage, upcoming expirations and reminders.',
+  Documents: 'All invoices, receipts and warranty files stored in GridFS.',
+  'Repair History': 'Service tickets, warranty claims and repair expenses.',
+  'AI Assistant': 'Ask grounded questions across your products, repairs and invoices.',
+  Settings: 'Manage your profile, session and OpenRouter BYOK credentials.',
+}
+
 function Dashboard({ user, onLogout }) {
   const [sidebarOpen, setSidebarOpen] = useState(false)
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [activePage, setActivePage] = useState('Dashboard')
+  const [autoOpenAddProduct, setAutoOpenAddProduct] = useState(false)
+  const [productSearchSeed, setProductSearchSeed] = useState('')
+  const [globalQuery, setGlobalQuery] = useState('')
+  const [searchOpen, setSearchOpen] = useState(false)
+  const searchInputRef = useRef(null)
+  const searchBoxRef = useRef(null)
 
   const [rawProducts, setRawProducts] = useState([])
   const [documents, setDocuments] = useState([])
@@ -97,29 +145,32 @@ function Dashboard({ user, onLogout }) {
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
 
-  const loadWorkspaceData = useCallback(async (onlyUnread = unreadOnly) => {
-    setLoading(true)
-    setLoadError('')
-    try {
-      const [prodRes, docRes, repRes, notifRes, credRes] = await Promise.all([
-        productsApi.list(),
-        documentsApi.list(),
-        repairsApi.list(),
-        notificationsApi.list({ unreadOnly: onlyUnread ? 'true' : undefined }),
-        aiApi.getOpenRouterStatus().catch(() => ({ configured: false })),
-      ])
-      setRawProducts(prodRes.products || [])
-      setDocuments(docRes.documents || [])
-      setRepairs(repRes.repairs || [])
-      setNotifications(notifRes.notifications || [])
-      setUnreadCount(notifRes.unreadCount || 0)
-      setCredentialStatus(credRes || { configured: false })
-    } catch (err) {
-      setLoadError(err.message || 'Unable to load workspace data.')
-    } finally {
-      setLoading(false)
-    }
-  }, [unreadOnly])
+  const loadWorkspaceData = useCallback(
+    async (onlyUnread = unreadOnly) => {
+      setLoading(true)
+      setLoadError('')
+      try {
+        const [prodRes, docRes, repRes, notifRes, credRes] = await Promise.all([
+          productsApi.list(),
+          documentsApi.list(),
+          repairsApi.list(),
+          notificationsApi.list({ unreadOnly: onlyUnread ? 'true' : undefined }),
+          aiApi.getOpenRouterStatus().catch(() => ({ configured: false })),
+        ])
+        setRawProducts(prodRes.products || [])
+        setDocuments(docRes.documents || [])
+        setRepairs(repRes.repairs || [])
+        setNotifications(notifRes.notifications || [])
+        setUnreadCount(notifRes.unreadCount || 0)
+        setCredentialStatus(credRes || { configured: false })
+      } catch (err) {
+        setLoadError(err.message || 'Unable to load workspace data.')
+      } finally {
+        setLoading(false)
+      }
+    },
+    [unreadOnly]
+  )
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -128,8 +179,63 @@ function Dashboard({ user, onLogout }) {
     return () => clearTimeout(timer)
   }, [loadWorkspaceData, unreadOnly])
 
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        searchInputRef.current?.focus()
+        setSearchOpen(true)
+      } else if (e.key === 'Escape') {
+        setSearchOpen(false)
+      }
+    }
+    const onClickOutside = (e) => {
+      if (searchBoxRef.current && !searchBoxRef.current.contains(e.target)) {
+        setSearchOpen(false)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    document.addEventListener('mousedown', onClickOutside)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      document.removeEventListener('mousedown', onClickOutside)
+    }
+  }, [])
+
   const products = useMemo(() => rawProducts.map(formatProductForUi), [rawProducts])
-  const warrantyOverview = useMemo(() => computeWarrantyOverview(rawProducts), [rawProducts])
+  const warrantyOverview = useMemo(
+    () => computeWarrantyOverview(rawProducts),
+    [rawProducts]
+  )
+
+  const searchResults = useMemo(() => {
+    const q = globalQuery.trim().toLowerCase()
+    if (!q) return { products: [], documents: [] }
+    return {
+      products: rawProducts
+        .filter(
+          (p) =>
+            (p.name || '').toLowerCase().includes(q) ||
+            (p.brand || '').toLowerCase().includes(q) ||
+            (p.category || '').toLowerCase().includes(q)
+        )
+        .slice(0, 4),
+      documents: documents
+        .filter(
+          (d) =>
+            (d.title || '').toLowerCase().includes(q) ||
+            (d.fileName || '').toLowerCase().includes(q)
+        )
+        .slice(0, 4),
+    }
+  }, [globalQuery, rawProducts, documents])
+
+  const openAddProductModal = () => {
+    setProductSearchSeed('')
+    setAutoOpenAddProduct(true)
+    setActivePage('My Products')
+    setSidebarOpen(false)
+  }
 
   const handleAddProduct = async (newProduct, invoiceFile, uploadedDocumentId) => {
     const warrantyExpiry = computeWarrantyExpiry(
@@ -215,7 +321,7 @@ function Dashboard({ user, onLogout }) {
   }
 
   const navItems = [
-    { name: 'Dashboard', icon: LayoutDashboard },
+    { name: 'Dashboard', icon: LayoutGrid },
     { name: 'My Products', icon: Package },
     { name: 'Warranty Alerts', icon: Bell, badge: unreadCount },
     { name: 'Documents', icon: FileText },
@@ -225,6 +331,13 @@ function Dashboard({ user, onLogout }) {
   ]
 
   const firstName = user?.name ? user.name.split(' ')[0] : 'there'
+  const userInitial = (user?.name || 'U').trim().charAt(0).toUpperCase()
+
+  const statusPillClass = (status) => {
+    if (status === 'Expired') return 'bg-[#171717] text-white'
+    if (status === 'Expiring Soon') return 'bg-amber-200 text-[#171717]'
+    return 'bg-[#C8FF3B] text-[#171717]'
+  }
 
   return (
     <div className="flex min-h-screen bg-[#F7F7F2] text-[#171717]">
@@ -232,31 +345,52 @@ function Dashboard({ user, onLogout }) {
       {sidebarOpen && (
         <div
           onClick={() => setSidebarOpen(false)}
-          className="fixed inset-0 z-40 bg-black/45 md:hidden"
+          className="fixed inset-0 z-40 bg-black/35 md:hidden"
           aria-hidden="true"
         />
       )}
 
-      {/* SIDEBAR */}
+      {/* REFINED LIGHT SIDEBAR */}
       <aside
-        className={`fixed inset-y-0 left-0 z-50 flex w-72 flex-col justify-between border-r-2 border-[#171717] bg-[#171717] p-6 text-white transition-transform duration-200 md:static md:translate-x-0 ${
-          sidebarOpen ? 'translate-x-0' : '-translate-x-full'
-        }`}
+        className={`fixed inset-y-0 left-0 z-50 flex flex-col justify-between border-r border-[#E2E4DC] bg-white transition-all duration-200 md:static md:translate-x-0 ${
+          sidebarCollapsed ? 'w-20 p-3.5' : 'w-64 p-5'
+        } ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'}`}
       >
         <div>
-          <div className="flex items-center justify-between pb-8">
-            <ProofNestLogo dark size="sm" />
+          <div className="flex items-center justify-between pb-7">
+            <button
+              type="button"
+              onClick={() => setActivePage('Dashboard')}
+              className="text-left"
+              aria-label="ProofNest Dashboard"
+            >
+              <ProofNestLogo size="sm" collapsed={sidebarCollapsed} />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
+              className="hidden rounded-lg border border-[#E2E4DC] p-1.5 text-[#666666] hover:bg-[#F4F5F0] hover:text-[#171717] md:inline-flex"
+              aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            >
+              {sidebarCollapsed ? (
+                <ChevronsRight className="h-4 w-4" />
+              ) : (
+                <ChevronsLeft className="h-4 w-4" />
+              )}
+            </button>
+
             <button
               type="button"
               onClick={() => setSidebarOpen(false)}
-              className="rounded-lg border border-white/20 p-1.5 text-white md:hidden"
+              className="rounded-lg border border-[#E2E4DC] p-1.5 text-[#171717] md:hidden"
               aria-label="Close sidebar"
             >
               <X className="h-4 w-4" />
             </button>
           </div>
 
-          <nav className="space-y-1.5" aria-label="Workspace navigation">
+          <nav className="space-y-1" aria-label="Workspace navigation">
             {navItems.map((item) => {
               const Icon = item.icon
               const isActive = activePage === item.name
@@ -264,26 +398,29 @@ function Dashboard({ user, onLogout }) {
                 <button
                   key={item.name}
                   type="button"
+                  title={sidebarCollapsed ? item.name : undefined}
                   onClick={() => {
                     setActivePage(item.name)
                     setSidebarOpen(false)
                   }}
-                  className={`flex w-full items-center justify-between rounded-xl px-4 py-3 text-left text-sm font-bold transition ${
+                  className={`flex w-full items-center ${
+                    sidebarCollapsed ? 'justify-center px-2' : 'justify-between px-3.5'
+                  } rounded-xl py-2.5 text-left text-sm font-semibold transition ${
                     isActive
-                      ? 'bg-[#B8FF3B] text-[#171717] shadow-[2px_2px_0_#FFFFFF]'
-                      : 'text-white/80 hover:bg-white/10 hover:text-white'
+                      ? 'bg-[#C8FF3B] text-[#171717] font-bold shadow-[0_1px_0_rgba(23,23,23,0.18)]'
+                      : 'text-[#444444] hover:bg-[#F4F5F0] hover:text-[#171717]'
                   }`}
                 >
                   <span className="flex items-center gap-3">
-                    <Icon className="h-4 w-4" />
-                    {item.name}
+                    <Icon className="h-4 w-4 shrink-0" />
+                    {!sidebarCollapsed && <span>{item.name}</span>}
                   </span>
-                  {item.badge > 0 && (
+                  {!sidebarCollapsed && item.badge > 0 && (
                     <span
-                      className={`rounded-full px-2 py-0.5 text-xs font-bold ${
+                      className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
                         isActive
-                          ? 'bg-[#171717] text-[#B8FF3B]'
-                          : 'bg-[#B8FF3B] text-[#171717]'
+                          ? 'bg-[#171717] text-[#C8FF3B]'
+                          : 'bg-[#C8FF3B] text-[#171717]'
                       }`}
                     >
                       {item.badge}
@@ -295,62 +432,197 @@ function Dashboard({ user, onLogout }) {
           </nav>
         </div>
 
-        <div className="space-y-4 border-t border-white/15 pt-5">
-          <div className="rounded-xl border border-white/15 bg-white/5 p-3.5">
-            <p className="truncate text-sm font-bold text-white">{user?.name || 'User'}</p>
-            <p className="truncate text-xs text-white/60">{user?.email || ''}</p>
-          </div>
-          <button
-            type="button"
-            onClick={onLogout}
-            className="flex w-full items-center justify-center gap-2 rounded-xl border border-white/25 px-4 py-2.5 text-xs font-bold text-white transition hover:bg-white/10"
+        {/* PROFILE FOOTER CARD */}
+        <div className="space-y-2 border-t border-[#E2E4DC] pt-4">
+          <div
+            className={`flex items-center ${
+              sidebarCollapsed ? 'justify-center' : 'justify-between gap-2'
+            } rounded-xl border border-[#E2E4DC] bg-[#FAFAF6] p-2.5`}
           >
-            <LogOut className="h-4 w-4" />
-            Log Out
-          </button>
+            <button
+              type="button"
+              onClick={() => {
+                setActivePage('Settings')
+                setSidebarOpen(false)
+              }}
+              className="flex min-w-0 items-center gap-2.5 text-left"
+              title="View Profile & Settings"
+            >
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#171717] bg-[#C8FF3B] text-xs font-bold text-[#171717]">
+                {userInitial}
+              </span>
+              {!sidebarCollapsed && (
+                <div className="min-w-0">
+                  <p className="truncate text-xs font-bold text-[#171717]">
+                    {user?.name || 'User'}
+                  </p>
+                  <p className="inline-flex items-center gap-1 text-[11px] font-medium text-[#666666] hover:text-[#171717]">
+                    View Profile <ArrowRight className="h-3 w-3" />
+                  </p>
+                </div>
+              )}
+            </button>
+
+            {!sidebarCollapsed && (
+              <button
+                type="button"
+                onClick={onLogout}
+                className="rounded-lg p-1.5 text-[#666666] hover:bg-[#ECEDE8] hover:text-[#171717]"
+                aria-label="Log Out"
+                title="Log Out"
+              >
+                <LogOut className="h-4 w-4" />
+              </button>
+            )}
+          </div>
         </div>
       </aside>
 
-      {/* MAIN */}
+      {/* MAIN AREA */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex items-center justify-between border-b-2 border-[#171717] bg-[#F7F7F2]/95 px-5 py-4 backdrop-blur-sm md:px-8">
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => setSidebarOpen(true)}
-              className="rounded-xl border-2 border-[#171717] bg-white p-2 md:hidden"
-              aria-label="Open menu"
-            >
-              <Menu className="h-5 w-5" />
-            </button>
-            <h1 className="font-display text-xl font-bold text-[#171717] sm:text-2xl">
-              {activePage}
-            </h1>
-          </div>
+        {/* TOP HEADER */}
+        <header className="sticky top-0 z-30 border-b border-[#E2E4DC] bg-[#F7F7F2]/95 px-5 py-3.5 backdrop-blur-sm md:px-8">
+          <div className="mx-auto flex max-w-7xl items-center justify-between gap-4">
+            <div className="flex items-center gap-3 min-w-0">
+              <button
+                type="button"
+                onClick={() => setSidebarOpen(true)}
+                className="rounded-xl border border-[#E2E4DC] bg-white p-2 md:hidden"
+                aria-label="Open menu"
+              >
+                <Menu className="h-5 w-5" />
+              </button>
+              <div className="min-w-0">
+                <h1 className="truncate font-display text-xl font-bold text-[#171717] sm:text-2xl">
+                  {activePage}
+                </h1>
+                <p className="hidden truncate text-xs text-[#666666] sm:block">
+                  {PAGE_SUBTITLES[activePage] || ''}
+                </p>
+              </div>
+            </div>
 
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => setActivePage('AI Assistant')}
-              className="hidden items-center gap-2 rounded-xl border-2 border-[#171717] bg-white px-3.5 py-2 text-xs font-bold hover:bg-[#ECEDE8] sm:inline-flex"
-            >
-              <Sparkles className="h-4 w-4" />
-              Ask AI
-            </button>
-            <button
-              type="button"
-              onClick={() => setActivePage('My Products')}
-              className="pn-btn-lime inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs"
-            >
-              <Plus className="h-4 w-4" />
-              Add Product
-            </button>
+            <div className="flex items-center gap-2.5 sm:gap-3">
+              {/* GLOBAL SEARCH (Ctrl K) */}
+              <div ref={searchBoxRef} className="relative hidden md:block">
+                <div className="flex items-center gap-2 rounded-xl border border-[#E2E4DC] bg-white px-3 py-2 text-sm focus-within:border-[#171717]">
+                  <Search className="h-4 w-4 text-[#666666]" />
+                  <input
+                    ref={searchInputRef}
+                    type="text"
+                    value={globalQuery}
+                    onFocus={() => setSearchOpen(true)}
+                    onChange={(e) => {
+                      setGlobalQuery(e.target.value)
+                      setSearchOpen(true)
+                    }}
+                    placeholder="Search products, documents..."
+                    aria-label="Search products and documents"
+                    className="w-48 bg-transparent text-xs outline-none lg:w-60"
+                  />
+                  <kbd className="rounded border border-[#E2E4DC] bg-[#F7F7F2] px-1.5 py-0.5 text-[10px] font-semibold text-[#666666]">
+                    Ctrl K
+                  </kbd>
+                </div>
+
+                {searchOpen && globalQuery.trim() !== '' && (
+                  <div className="absolute right-0 mt-2 w-80 rounded-2xl border border-[#E2E4DC] bg-white p-3 shadow-lg">
+                    {searchResults.products.length === 0 &&
+                    searchResults.documents.length === 0 ? (
+                      <p className="p-2 text-xs text-[#666666]">
+                        No matching products or documents.
+                      </p>
+                    ) : (
+                      <div className="space-y-3">
+                        {searchResults.products.length > 0 && (
+                          <div>
+                            <p className="px-2 text-[10px] font-bold uppercase tracking-wider text-[#666666]">
+                              Products
+                            </p>
+                            <div className="mt-1 space-y-1">
+                              {searchResults.products.map((p) => (
+                                <button
+                                  key={p._id}
+                                  type="button"
+                                  onClick={() => {
+                                    setProductSearchSeed(p.name)
+                                    setActivePage('My Products')
+                                    setSearchOpen(false)
+                                  }}
+                                  className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-xs font-semibold hover:bg-[#F4F5F0]"
+                                >
+                                  <span className="truncate">{p.name}</span>
+                                  <span className="text-[11px] text-[#666666]">
+                                    {p.brand || p.category}
+                                  </span>
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                        {searchResults.documents.length > 0 && (
+                          <div>
+                            <p className="px-2 text-[10px] font-bold uppercase tracking-wider text-[#666666]">
+                              Documents
+                            </p>
+                            <div className="mt-1 space-y-1">
+                              {searchResults.documents.map((d) => (
+                                <button
+                                  key={d._id}
+                                  type="button"
+                                  onClick={() => {
+                                    setActivePage('Documents')
+                                    setSearchOpen(false)
+                                  }}
+                                  className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-xs font-semibold hover:bg-[#F4F5F0]"
+                                >
+                                  <span className="truncate">{d.title || d.fileName}</span>
+                                  <span className="text-[11px] uppercase text-[#666666]">
+                                    {d.type}
+                                  </span>
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* NOTIFICATION BELL */}
+              <button
+                type="button"
+                onClick={() => setActivePage('Warranty Alerts')}
+                className="relative rounded-xl border border-[#E2E4DC] bg-white p-2.5 text-[#171717] transition hover:bg-[#F4F5F0]"
+                aria-label="Open Warranty Alerts"
+                title="Warranty Alerts"
+              >
+                <Bell className="h-4 w-4" />
+                {unreadCount > 0 && (
+                  <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-amber-500 ring-2 ring-white" />
+                )}
+              </button>
+
+              {/* + ADD PRODUCT */}
+              <button
+                type="button"
+                onClick={openAddProductModal}
+                className="pn-btn-lime inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs sm:text-sm"
+              >
+                <Plus className="h-4 w-4" />
+                <span>Add Product</span>
+              </button>
+            </div>
           </div>
         </header>
 
         {loadError && (
-          <div className="mx-5 mt-5 rounded-xl border-2 border-[#171717] bg-red-50 p-4 text-sm font-medium text-red-800 md:mx-8">
-            {loadError}
+          <div className="mx-auto mt-5 w-full max-w-7xl px-5 md:px-8">
+            <div className="rounded-xl border border-red-300 bg-red-50 p-4 text-sm font-medium text-red-800">
+              {loadError}
+            </div>
           </div>
         )}
 
@@ -365,6 +637,9 @@ function Dashboard({ user, onLogout }) {
               onDeleteProduct={handleDeleteProduct}
               onDeleteDocument={handleDeleteDocument}
               onOpenAiAssistant={() => setActivePage('AI Assistant')}
+              autoOpenAdd={autoOpenAddProduct}
+              onConsumeAutoOpenAdd={() => setAutoOpenAddProduct(false)}
+              initialSearch={productSearchSeed}
             />
           ) : activePage === 'Warranty Alerts' ? (
             <WarrantyAlertsView
@@ -409,219 +684,295 @@ function Dashboard({ user, onLogout }) {
               onLogout={onLogout}
             />
           ) : (
-            /* OVERVIEW DASHBOARD */
+            /* DASHBOARD BODY MATCHING REFERENCE DESIGN */
             <div className="mx-auto max-w-7xl space-y-6 p-5 md:p-8 pn-animate-in">
-              {/* HERO BANNER */}
-              <section className="pn-card-dark flex flex-col justify-between gap-6 p-7 md:flex-row md:items-center md:p-9">
-                <div>
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-[#B8FF3B] px-3 py-1 text-xs font-bold text-[#171717]">
+              {/* WELCOME HERO CARD */}
+              <section className="flex flex-col justify-between gap-6 rounded-2xl border border-[#DDE3D1] bg-gradient-to-br from-white via-[#F9FBF3] to-[#EEFAD6] p-6 shadow-sm md:flex-row md:items-center md:p-8">
+                <div className="max-w-xl">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-[#CBE09F] bg-[#EAFFA6] px-3 py-1 text-xs font-bold text-[#171717]">
                     <ShieldCheck className="h-3.5 w-3.5" />
-                    Vault Overview
+                    Product Vault
                   </span>
-                  <h2 className="mt-4 font-display text-3xl font-bold text-white sm:text-4xl">
-                    Welcome back, {firstName}.
+
+                  <h2 className="mt-4 font-display text-3xl font-bold tracking-tight text-[#171717] sm:text-4xl">
+                    Welcome back, {firstName}!
                   </h2>
-                  <p className="mt-2 max-w-xl text-sm leading-relaxed text-white/75">
-                    Track your registered products, monitor upcoming warranty deadlines,
-                    and query your vault with the ProofNest AI Assistant.
+
+                  <p className="mt-2.5 text-sm leading-relaxed text-[#555555] sm:text-base">
+                    Keep track of your products, warranties, documents and repairs — all
+                    in one place.
                   </p>
+
+                  <div className="mt-6 flex flex-wrap items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={openAddProductModal}
+                      className="pn-btn-lime inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm"
+                    >
+                      <Plus className="h-4 w-4" />
+                      Register Product
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setActivePage('Warranty Alerts')}
+                      className="pn-btn-outline inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm"
+                    >
+                      <Sparkles className="h-4 w-4 text-[#171717]" />
+                      View Warranty Alerts
+                    </button>
+                  </div>
                 </div>
 
-                <div className="flex flex-wrap gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setActivePage('My Products')}
-                    className="pn-btn-lime inline-flex items-center gap-2 rounded-xl px-5 py-3 text-sm"
-                  >
-                    <Plus className="h-4 w-4" />
-                    Register Product
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setActivePage('AI Assistant')}
-                    className="inline-flex items-center gap-2 rounded-xl border-2 border-white/30 bg-white/10 px-5 py-3 text-sm font-bold text-white hover:bg-white/20"
-                  >
-                    <Sparkles className="h-4 w-4 text-[#B8FF3B]" />
-                    Open AI Assistant
-                  </button>
+                <div className="flex justify-center md:justify-end">
+                  <ProductVaultIllustration />
                 </div>
               </section>
 
-              {/* REAL METRICS GRID */}
+              {/* 5-CARD METRICS ROW */}
               <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-                <div className="pn-card p-5">
-                  <p className="text-xs font-bold uppercase tracking-wider text-[#666666]">
-                    Total Products
-                  </p>
-                  <p className="mt-2 font-display text-3xl font-bold">
+                <button
+                  type="button"
+                  onClick={() => setActivePage('My Products')}
+                  className="pn-card pn-card-hover p-5 text-left"
+                >
+                  <div className="flex items-center gap-2 text-xs font-semibold text-[#555555]">
+                    <Package className="h-4 w-4 text-[#171717]" />
+                    <span>Total Products</span>
+                  </div>
+                  <p className="mt-3 font-display text-3xl font-bold text-[#171717]">
                     {rawProducts.length}
                   </p>
-                  <p className="mt-1 text-xs text-[#666666]">Registered in vault</p>
-                </div>
+                </button>
 
-                <div className="pn-card-lime p-5">
-                  <div className="flex items-center justify-between text-xs font-bold uppercase tracking-wider">
-                    <span>Active Warranties</span>
+                <button
+                  type="button"
+                  onClick={() => setActivePage('Warranty Alerts')}
+                  className="pn-card-lime pn-card-hover p-5 text-left"
+                >
+                  <div className="flex items-center gap-2 text-xs font-bold text-[#171717]">
                     <ShieldCheck className="h-4 w-4" />
+                    <span>Active Warranties</span>
                   </div>
-                  <p className="mt-2 font-display text-3xl font-bold">
+                  <p className="mt-3 font-display text-3xl font-bold text-[#171717]">
                     {warrantyOverview.active}
                   </p>
-                  <p className="mt-1 text-xs text-[#171717]/75">Currently covered</p>
-                </div>
+                </button>
 
-                <div className="pn-card p-5">
-                  <div className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-[#666666]">
+                <button
+                  type="button"
+                  onClick={() => setActivePage('Warranty Alerts')}
+                  className="pn-card pn-card-hover p-5 text-left"
+                >
+                  <div className="flex items-center gap-2 text-xs font-semibold text-[#555555]">
+                    <Clock className="h-4 w-4 text-[#171717]" />
                     <span>Expiring Soon</span>
-                    <ShieldAlert className="h-4 w-4 text-amber-600" />
                   </div>
-                  <p className="mt-2 font-display text-3xl font-bold">
+                  <p className="mt-3 font-display text-3xl font-bold text-[#171717]">
                     {warrantyOverview.expiringSoon}
                   </p>
-                  <p className="mt-1 text-xs text-[#666666]">Within 30 days</p>
-                </div>
+                </button>
 
-                <div className="pn-card-muted p-5">
-                  <p className="text-xs font-bold uppercase tracking-wider text-[#666666]">
-                    Expired
-                  </p>
-                  <p className="mt-2 font-display text-3xl font-bold">
+                <button
+                  type="button"
+                  onClick={() => setActivePage('Warranty Alerts')}
+                  className="pn-card pn-card-hover p-5 text-left"
+                >
+                  <div className="flex items-center gap-2 text-xs font-semibold text-[#555555]">
+                    <Trash2 className="h-4 w-4 text-[#171717]" />
+                    <span>Expired</span>
+                  </div>
+                  <p className="mt-3 font-display text-3xl font-bold text-[#171717]">
                     {warrantyOverview.expired}
                   </p>
-                  <p className="mt-1 text-xs text-[#666666]">Past expiry date</p>
-                </div>
+                </button>
 
-                <div className="pn-card p-5">
-                  <div className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-[#666666]">
+                <button
+                  type="button"
+                  onClick={() => setActivePage('Warranty Alerts')}
+                  className="pn-card pn-card-hover p-5 text-left"
+                >
+                  <div className="flex items-center gap-2 text-xs font-semibold text-[#555555]">
+                    <Award className="h-4 w-4 text-[#171717]" />
                     <span>Closest Expiry</span>
-                    <Clock className="h-4 w-4" />
                   </div>
                   {warrantyOverview.closestUpcoming ? (
                     <>
                       <p
-                        className="mt-2 truncate font-display text-base font-bold"
+                        className="mt-3 truncate font-display text-lg font-bold text-[#171717]"
                         title={warrantyOverview.closestUpcoming.name}
                       >
                         {warrantyOverview.closestUpcoming.name}
                       </p>
-                      <p className="mt-1 text-xs font-semibold text-[#666666]">
-                        {warrantyOverview.closestUpcoming.expiryKey} ·{' '}
-                        {warrantyOverview.closestUpcoming.daysRemaining}d left
+                      <p className="mt-0.5 text-xs font-medium text-[#666666]">
+                        {warrantyOverview.closestUpcoming.daysRemaining === 0
+                          ? 'Expires today'
+                          : `${warrantyOverview.closestUpcoming.daysRemaining} days left`}
                       </p>
                     </>
                   ) : (
-                    <p className="mt-2 text-sm text-[#666666]">No active warranty</p>
+                    <p className="mt-3 text-sm font-medium text-[#666666]">
+                      No active warranty
+                    </p>
                   )}
-                </div>
+                </button>
               </section>
 
-              {/* RECENT PRODUCTS & DOCUMENTS */}
+              {/* RECENT PRODUCTS & RECENT DOCUMENTS */}
               <section className="grid gap-6 lg:grid-cols-12">
-                <div className="pn-card p-6 lg:col-span-7">
+                {/* RECENT PRODUCTS */}
+                <div className="pn-card p-6 lg:col-span-6">
                   <div className="flex items-center justify-between">
-                    <div>
-                      <h3 className="font-display text-xl font-bold">Recent Products</h3>
-                      <p className="text-xs text-[#666666]">
-                        Latest items saved to your ProofNest inventory
-                      </p>
-                    </div>
+                    <h3 className="font-display text-lg font-bold text-[#171717]">
+                      Recent Products
+                    </h3>
                     <button
                       type="button"
                       onClick={() => setActivePage('My Products')}
-                      className="inline-flex items-center gap-1 text-xs font-bold underline underline-offset-4"
+                      className="inline-flex items-center gap-1 text-xs font-bold text-[#171717] hover:underline"
                     >
-                      View All <ArrowUpRight className="h-3.5 w-3.5" />
+                      View All <ArrowRight className="h-3.5 w-3.5" />
                     </button>
                   </div>
 
-                  <div className="mt-5 space-y-3">
+                  <div className="mt-4 space-y-3">
                     {products.length === 0 ? (
-                      <div className="rounded-xl border-2 border-dashed border-[#171717] bg-[#F7F7F2] p-8 text-center">
-                        <Package className="mx-auto h-10 w-10 text-[#171717]" />
-                        <p className="mt-3 font-bold">Your vault is empty</p>
+                      <div className="rounded-xl border border-dashed border-[#CBD0C2] bg-[#FAFAF6] p-8 text-center">
+                        <Package className="mx-auto h-9 w-9 text-[#666666]" />
+                        <p className="mt-2 text-sm font-bold text-[#171717]">
+                          No products registered yet
+                        </p>
                         <p className="mt-1 text-xs text-[#666666]">
-                          Add your first laptop, phone, or appliance to start tracking
-                          warranties.
+                          Register your first product to track warranties and repairs.
                         </p>
                         <button
                           type="button"
-                          onClick={() => setActivePage('My Products')}
+                          onClick={openAddProductModal}
                           className="pn-btn-lime mt-4 inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs"
                         >
                           <Plus className="h-3.5 w-3.5" />
-                          Add Product
+                          Register Product
                         </button>
                       </div>
                     ) : (
-                      products.slice(0, 4).map((p) => (
-                        <div
+                      products.slice(0, 3).map((p) => (
+                        <button
                           key={p.id}
-                          className="flex flex-col justify-between gap-3 rounded-xl border-2 border-[#171717] bg-[#F7F7F2] p-4 sm:flex-row sm:items-center"
+                          type="button"
+                          onClick={() => {
+                            setProductSearchSeed(p.name)
+                            setActivePage('My Products')
+                          }}
+                          className="flex w-full items-center justify-between gap-3 rounded-xl border border-[#E2E4DC] bg-[#FAFAF6] p-3.5 text-left transition hover:border-[#171717] hover:bg-white"
                         >
-                          <div>
-                            <p className="font-bold text-[#171717]">{p.name}</p>
-                            <p className="text-xs text-[#666666]">
-                              {p.brand || 'Brand not set'} · {p.category} · {p.date}
-                            </p>
+                          <div className="flex min-w-0 items-center gap-3.5">
+                            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-[#E2E4DC] bg-white">
+                              {(p.category || '').toLowerCase().includes('phone') ||
+                              (p.name || '').toLowerCase().includes('phone') ? (
+                                <Smartphone className="h-5 w-5 text-[#171717]" />
+                              ) : (
+                                <Package className="h-5 w-5 text-[#171717]" />
+                              )}
+                            </div>
+                            <div className="min-w-0">
+                              <p className="truncate text-sm font-bold text-[#171717]">
+                                {p.name}
+                              </p>
+                              <p className="truncate text-xs text-[#666666]">
+                                {p.brand || 'Brand not set'} · {p.category}
+                              </p>
+                              <p className="mt-1 flex items-center gap-1 text-[11px] text-[#666666]">
+                                <Calendar className="h-3 w-3" />
+                                {p.date}
+                              </p>
+                            </div>
                           </div>
-                          <span className="w-fit rounded-full border border-[#171717] bg-[#B8FF3B] px-3 py-1 text-xs font-bold">
+                          <span
+                            className={`shrink-0 rounded-full px-3 py-1 text-xs font-bold ${statusPillClass(
+                              p.status
+                            )}`}
+                          >
                             {p.status}
                           </span>
-                        </div>
+                        </button>
                       ))
                     )}
                   </div>
                 </div>
 
-                <div className="pn-card p-6 lg:col-span-5">
+                {/* RECENT DOCUMENTS */}
+                <div className="pn-card p-6 lg:col-span-6">
                   <div className="flex items-center justify-between">
-                    <div>
-                      <h3 className="font-display text-xl font-bold">Recent Documents</h3>
-                      <p className="text-xs text-[#666666]">
-                        Stored invoices & warranty files
-                      </p>
-                    </div>
+                    <h3 className="font-display text-lg font-bold text-[#171717]">
+                      Recent Documents
+                    </h3>
                     <button
                       type="button"
                       onClick={() => setActivePage('Documents')}
-                      className="inline-flex items-center gap-1 text-xs font-bold underline underline-offset-4"
+                      className="inline-flex items-center gap-1 text-xs font-bold text-[#171717] hover:underline"
                     >
-                      Open Vault <ArrowUpRight className="h-3.5 w-3.5" />
+                      Open Vault <ArrowRight className="h-3.5 w-3.5" />
                     </button>
                   </div>
 
-                  <div className="mt-5 space-y-3">
+                  <div className="mt-4 space-y-3">
                     {documents.length === 0 ? (
-                      <div className="rounded-xl border-2 border-dashed border-[#171717] bg-[#F7F7F2] p-6 text-center">
-                        <FileText className="mx-auto h-8 w-8 text-[#171717]" />
-                        <p className="mt-2 text-xs font-semibold text-[#666666]">
-                          No documents attached yet.
+                      <div className="rounded-xl border border-dashed border-[#CBD0C2] bg-[#FAFAF6] p-8 text-center">
+                        <FileText className="mx-auto h-9 w-9 text-[#666666]" />
+                        <p className="mt-2 text-sm font-bold text-[#171717]">
+                          No documents uploaded yet
                         </p>
+                        <p className="mt-1 text-xs text-[#666666]">
+                          Attach invoices or warranty cards in the Document Vault.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => setActivePage('Documents')}
+                          className="pn-btn-outline mt-4 inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs"
+                        >
+                          Open Vault
+                        </button>
                       </div>
                     ) : (
-                      documents.slice(0, 4).map((doc) => (
-                        <div
-                          key={doc._id}
-                          className="flex items-center justify-between gap-3 rounded-xl border-2 border-[#171717] bg-[#F7F7F2] p-3.5"
-                        >
-                          <div className="min-w-0">
-                            <p className="truncate text-sm font-bold">
-                              {doc.title || doc.fileName}
-                            </p>
-                            <p className="text-xs uppercase text-[#666666]">
-                              {doc.type || 'document'}
-                            </p>
-                          </div>
-                          <a
-                            href={documentsApi.downloadUrl(doc._id)}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="shrink-0 rounded-lg border border-[#171717] bg-white px-2.5 py-1 text-xs font-bold hover:bg-[#B8FF3B]"
+                      documents.slice(0, 3).map((doc) => {
+                        const isImage = (doc.mimeType || '').startsWith('image/')
+                        return (
+                          <div
+                            key={doc._id}
+                            className="flex items-center justify-between gap-3 rounded-xl border border-[#E2E4DC] bg-[#FAFAF6] p-3.5"
                           >
-                            View
-                          </a>
-                        </div>
-                      ))
+                            <div className="flex min-w-0 items-center gap-3">
+                              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-red-200 bg-red-50 text-red-600">
+                                {isImage ? (
+                                  <FileImage className="h-5 w-5" />
+                                ) : (
+                                  <FileText className="h-5 w-5" />
+                                )}
+                              </div>
+                              <div className="min-w-0">
+                                <p className="truncate text-sm font-bold text-[#171717]">
+                                  {doc.title || doc.fileName}
+                                </p>
+                                <p className="text-[11px] font-medium uppercase text-[#666666]">
+                                  {doc.type || 'document'} ·{' '}
+                                  {formatFileSize(doc.fileSize)}
+                                </p>
+                              </div>
+                            </div>
+
+                            <a
+                              href={documentsApi.downloadUrl(doc._id)}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="shrink-0 rounded-lg border border-[#E2E4DC] bg-white p-2 text-[#171717] transition hover:border-[#171717] hover:bg-[#C8FF3B]"
+                              aria-label={`Download ${doc.title || doc.fileName}`}
+                              title="View / Download"
+                            >
+                              <Download className="h-4 w-4" />
+                            </a>
+                          </div>
+                        )
+                      })
                     )}
                   </div>
                 </div>

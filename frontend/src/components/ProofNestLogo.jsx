@@ -1,15 +1,15 @@
-export function ProofNestLogo({ dark = false, size = 'md' }) {
-  const boxSize = size === 'sm' ? 'h-9 w-9' : 'h-10 w-10'
+export function ProofNestLogo({ dark = false, size = 'md', collapsed = false }) {
+  const boxSize = size === 'sm' ? 'h-8 w-8' : 'h-9 w-9'
   const textSize = size === 'sm' ? 'text-lg' : 'text-xl'
 
   return (
     <div className="inline-flex items-center gap-2.5 select-none">
       <div
-        className={`flex ${boxSize} items-center justify-center rounded-xl border-2 border-[#171717] bg-[#B8FF3B] shadow-[2px_2px_0_#171717]`}
+        className={`flex ${boxSize} shrink-0 items-center justify-center rounded-xl border-[1.5px] border-[#171717] bg-[#C8FF3B]`}
       >
         <svg
           viewBox="0 0 24 24"
-          className="h-5 w-5 text-[#171717]"
+          className="h-4.5 w-4.5 text-[#171717]"
           fill="none"
           stroke="currentColor"
           strokeWidth="2.3"
@@ -21,14 +21,57 @@ export function ProofNestLogo({ dark = false, size = 'md' }) {
           <path d="m9 12.2 2 2 4-4.2" />
         </svg>
       </div>
-      <span
-        className={`font-display ${textSize} font-bold tracking-tight ${
-          dark ? 'text-white' : 'text-[#171717]'
-        }`}
-      >
-        ProofNest
-      </span>
+      {!collapsed && (
+        <span
+          className={`font-display ${textSize} font-bold tracking-tight ${
+            dark ? 'text-white' : 'text-[#171717]'
+          }`}
+        >
+          ProofNest
+        </span>
+      )}
     </div>
+  )
+}
+
+export function ProductVaultIllustration() {
+  return (
+    <svg
+      viewBox="0 0 220 170"
+      className="h-36 w-48 shrink-0 select-none sm:h-40 sm:w-52"
+      fill="none"
+      aria-hidden="true"
+    >
+      <circle cx="118" cy="84" r="68" fill="#E9FF9E" opacity="0.55" />
+      <path d="M22 72h26M14 96h22M176 52h22" stroke="#D8E5B8" strokeWidth="3" strokeLinecap="round" />
+      {/* Isometric product box */}
+      <path
+        d="M52 60 108 38 164 60 164 122 108 144 52 122Z"
+        fill="#FFFFFF"
+        stroke="#171717"
+        strokeWidth="2.4"
+        strokeLinejoin="round"
+      />
+      <path d="M52 60 108 82 164 60" stroke="#171717" strokeWidth="2.4" strokeLinejoin="round" />
+      <path d="M108 82v62" stroke="#171717" strokeWidth="2.4" />
+      <path d="m78 49 56 22" stroke="#171717" strokeWidth="2.2" strokeLinecap="round" />
+      <path d="m108 82 56-22v62l-56 22Z" fill="#ECEDE8" opacity="0.7" />
+      {/* Protective warranty shield */}
+      <path
+        d="M154 78c13 5 24 6 24 6v21c0 17-10.5 29-24 35-13.5-6-24-18-24-35V84s11-1 24-6Z"
+        fill="#C8FF3B"
+        stroke="#171717"
+        strokeWidth="2.4"
+        strokeLinejoin="round"
+      />
+      <path
+        d="m145 109 6.5 6.5L164 102"
+        stroke="#171717"
+        strokeWidth="2.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
   )
 }
 

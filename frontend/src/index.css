@@ -1,15 +1,17 @@
 @import "tailwindcss";
 
 /* ==========================================
-   PROOFNEST — EDITORIAL NEO-BRUTALIST SYSTEM
+   PROOFNEST — REFINED EDITORIAL SAAS SYSTEM
    ========================================== */
 
 :root {
   --pn-bg: #F7F7F2;
   --pn-ink: #171717;
-  --pn-lime: #B8FF3B;
+  --pn-lime: #C8FF3B;
+  --pn-lime-soft: #EAFFA6;
   --pn-grey: #ECEDE8;
   --pn-white: #FFFFFF;
+  --pn-border: #E2E4DC;
   --pn-muted: #666666;
 
   font-family: 'Plus Jakarta Sans', 'Inter', 'Segoe UI', system-ui, sans-serif;
@@ -74,96 +76,97 @@ textarea:focus-visible {
   color: var(--pn-ink);
 }
 
-/* Cards */
+/* Refined SaaS Cards */
 .pn-card {
   background: var(--pn-white);
-  border: 2px solid var(--pn-ink);
-  border-radius: 1.25rem;
-  box-shadow: 4px 4px 0 var(--pn-ink);
-  transition: transform 180ms ease, box-shadow 180ms ease;
+  border: 1.5px solid var(--pn-border);
+  border-radius: 1rem;
+  box-shadow: 0 2px 10px rgba(23, 23, 23, 0.03);
+  transition: transform 160ms ease, box-shadow 160ms ease, border-color 160ms ease;
 }
 
 .pn-card-hover:hover {
-  transform: translate(-2px, -2px);
-  box-shadow: 6px 6px 0 var(--pn-ink);
+  transform: translateY(-2px);
+  border-color: #CBD0C2;
+  box-shadow: 0 8px 20px rgba(23, 23, 23, 0.06);
 }
 
 .pn-card-dark {
   background: var(--pn-ink);
   color: var(--pn-white);
-  border: 2px solid var(--pn-ink);
-  border-radius: 1.25rem;
-  box-shadow: 4px 4px 0 var(--pn-lime);
-  transition: transform 180ms ease, box-shadow 180ms ease;
+  border: 1.5px solid var(--pn-ink);
+  border-radius: 1rem;
+  box-shadow: 0 4px 16px rgba(23, 23, 23, 0.12);
+  transition: transform 160ms ease, box-shadow 160ms ease;
 }
 
 .pn-card-lime {
-  background: var(--pn-lime);
+  background: var(--pn-lime-soft);
   color: var(--pn-ink);
-  border: 2px solid var(--pn-ink);
-  border-radius: 1.25rem;
-  box-shadow: 4px 4px 0 var(--pn-ink);
-  transition: transform 180ms ease, box-shadow 180ms ease;
+  border: 1.5px solid #B7EE2E;
+  border-radius: 1rem;
+  box-shadow: 0 2px 10px rgba(184, 255, 59, 0.18);
+  transition: transform 160ms ease, box-shadow 160ms ease;
 }
 
 .pn-card-muted {
   background: var(--pn-grey);
   color: var(--pn-ink);
-  border: 2px solid var(--pn-ink);
-  border-radius: 1.25rem;
+  border: 1.5px solid var(--pn-border);
+  border-radius: 1rem;
 }
 
 /* Buttons */
 .pn-btn-lime {
   background: var(--pn-lime);
   color: var(--pn-ink);
-  border: 2px solid var(--pn-ink);
-  box-shadow: 3px 3px 0 var(--pn-ink);
+  border: 1.5px solid var(--pn-ink);
+  box-shadow: 0 2px 0 var(--pn-ink);
   font-weight: 700;
-  transition: transform 140ms ease, box-shadow 140ms ease, background-color 140ms ease;
+  transition: transform 120ms ease, box-shadow 120ms ease, background-color 120ms ease;
 }
 
 .pn-btn-lime:hover:not(:disabled) {
-  transform: translate(-1px, -1px);
-  box-shadow: 4px 4px 0 var(--pn-ink);
+  background: #D4FF5E;
+  transform: translateY(-1px);
+  box-shadow: 0 3px 0 var(--pn-ink);
 }
 
 .pn-btn-lime:active:not(:disabled) {
-  transform: translate(2px, 2px);
-  box-shadow: 1px 1px 0 var(--pn-ink);
+  transform: translateY(1px);
+  box-shadow: 0 1px 0 var(--pn-ink);
 }
 
 .pn-btn-dark {
   background: var(--pn-ink);
   color: var(--pn-white);
-  border: 2px solid var(--pn-ink);
-  box-shadow: 3px 3px 0 var(--pn-lime);
+  border: 1.5px solid var(--pn-ink);
   font-weight: 700;
-  transition: transform 140ms ease, box-shadow 140ms ease;
+  transition: background-color 120ms ease, transform 120ms ease;
 }
 
 .pn-btn-dark:hover:not(:disabled) {
-  transform: translate(-1px, -1px);
-  box-shadow: 4px 4px 0 var(--pn-lime);
+  background: #2D2D2D;
 }
 
 .pn-btn-outline {
   background: var(--pn-white);
   color: var(--pn-ink);
-  border: 2px solid var(--pn-ink);
+  border: 1.5px solid var(--pn-border);
   font-weight: 600;
-  transition: background-color 140ms ease, transform 140ms ease;
+  transition: background-color 120ms ease, border-color 120ms ease;
 }
 
 .pn-btn-outline:hover:not(:disabled) {
-  background: var(--pn-grey);
+  background: #F4F5F0;
+  border-color: #C7CBC0;
 }
 
 /* Subtle motion */
 @keyframes pn-fade-up {
   from {
     opacity: 0;
-    transform: translateY(10px);
+    transform: translateY(8px);
   }
   to {
     opacity: 1;
@@ -176,12 +179,12 @@ textarea:focus-visible {
     transform: translateY(0);
   }
   50% {
-    transform: translateY(-5px);
+    transform: translateY(-4px);
   }
 }
 
 .pn-animate-in {
-  animation: pn-fade-up 320ms ease-out both;
+  animation: pn-fade-up 260ms ease-out both;
 }
 
 .pn-float {
