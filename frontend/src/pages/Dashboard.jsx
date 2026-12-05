@@ -4,6 +4,7 @@ import {
   Award,
   Bell,
   Calendar,
+  ChevronRight,
   ChevronsLeft,
   ChevronsRight,
   Clock,
@@ -350,9 +351,9 @@ function Dashboard({ user, onLogout }) {
         />
       )}
 
-      {/* REFINED LIGHT SIDEBAR */}
+      {/* DARK EDITORIAL SIDEBAR */}
       <aside
-        className={`fixed inset-y-0 left-0 z-50 flex flex-col justify-between border-r border-[#E2E4DC] bg-white transition-all duration-200 md:static md:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-50 flex flex-col justify-between border-r border-[#1F1F1F] bg-[#111111] text-white transition-all duration-200 md:static md:translate-x-0 ${
           sidebarCollapsed ? 'w-20 p-3.5' : 'w-64 p-5'
         } ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'}`}
       >
@@ -364,13 +365,13 @@ function Dashboard({ user, onLogout }) {
               className="text-left"
               aria-label="ProofNest Dashboard"
             >
-              <ProofNestLogo size="sm" collapsed={sidebarCollapsed} />
+              <ProofNestLogo dark size="sm" collapsed={sidebarCollapsed} />
             </button>
 
             <button
               type="button"
               onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
-              className="hidden rounded-lg border border-[#E2E4DC] p-1.5 text-[#666666] hover:bg-[#F4F5F0] hover:text-[#171717] md:inline-flex"
+              className="hidden rounded-lg border border-white/15 bg-white/5 p-1.5 text-white/70 hover:bg-white/15 hover:text-white md:inline-flex"
               aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
             >
               {sidebarCollapsed ? (
@@ -383,14 +384,14 @@ function Dashboard({ user, onLogout }) {
             <button
               type="button"
               onClick={() => setSidebarOpen(false)}
-              className="rounded-lg border border-[#E2E4DC] p-1.5 text-[#171717] md:hidden"
+              className="rounded-lg border border-white/15 p-1.5 text-white md:hidden"
               aria-label="Close sidebar"
             >
               <X className="h-4 w-4" />
             </button>
           </div>
 
-          <nav className="space-y-1" aria-label="Workspace navigation">
+          <nav className="space-y-1.5" aria-label="Workspace navigation">
             {navItems.map((item) => {
               const Icon = item.icon
               const isActive = activePage === item.name
@@ -407,8 +408,8 @@ function Dashboard({ user, onLogout }) {
                     sidebarCollapsed ? 'justify-center px-2' : 'justify-between px-3.5'
                   } rounded-xl py-2.5 text-left text-sm font-semibold transition ${
                     isActive
-                      ? 'bg-[#C8FF3B] text-[#171717] font-bold shadow-[0_1px_0_rgba(23,23,23,0.18)]'
-                      : 'text-[#444444] hover:bg-[#F4F5F0] hover:text-[#171717]'
+                      ? 'bg-[#C8FF3B] text-[#171717] font-bold'
+                      : 'text-white/80 hover:bg-white/10 hover:text-white'
                   }`}
                 >
                   <span className="flex items-center gap-3">
@@ -432,12 +433,12 @@ function Dashboard({ user, onLogout }) {
           </nav>
         </div>
 
-        {/* PROFILE FOOTER CARD */}
-        <div className="space-y-2 border-t border-[#E2E4DC] pt-4">
+        {/* DARK PROFILE FOOTER CARD */}
+        <div className="border-t border-white/10 pt-4">
           <div
             className={`flex items-center ${
               sidebarCollapsed ? 'justify-center' : 'justify-between gap-2'
-            } rounded-xl border border-[#E2E4DC] bg-[#FAFAF6] p-2.5`}
+            } rounded-xl border border-white/15 bg-white/5 p-2.5`}
           >
             <button
               type="button"
@@ -448,15 +449,15 @@ function Dashboard({ user, onLogout }) {
               className="flex min-w-0 items-center gap-2.5 text-left"
               title="View Profile & Settings"
             >
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#171717] bg-[#C8FF3B] text-xs font-bold text-[#171717]">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#C8FF3B] text-xs font-bold text-[#171717]">
                 {userInitial}
               </span>
               {!sidebarCollapsed && (
                 <div className="min-w-0">
-                  <p className="truncate text-xs font-bold text-[#171717]">
+                  <p className="truncate text-xs font-bold text-white">
                     {user?.name || 'User'}
                   </p>
-                  <p className="inline-flex items-center gap-1 text-[11px] font-medium text-[#666666] hover:text-[#171717]">
+                  <p className="inline-flex items-center gap-1 text-[11px] font-medium text-white/65 hover:text-white">
                     View Profile <ArrowRight className="h-3 w-3" />
                   </p>
                 </div>
@@ -467,7 +468,7 @@ function Dashboard({ user, onLogout }) {
               <button
                 type="button"
                 onClick={onLogout}
-                className="rounded-lg p-1.5 text-[#666666] hover:bg-[#ECEDE8] hover:text-[#171717]"
+                className="rounded-lg p-1.5 text-white/60 hover:bg-white/10 hover:text-white"
                 aria-label="Log Out"
                 title="Log Out"
               >
@@ -715,11 +716,11 @@ function Dashboard({ user, onLogout }) {
 
                     <button
                       type="button"
-                      onClick={() => setActivePage('Warranty Alerts')}
+                      onClick={() => setActivePage('AI Assistant')}
                       className="pn-btn-outline inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm"
                     >
                       <Sparkles className="h-4 w-4 text-[#171717]" />
-                      View Warranty Alerts
+                      Ask AI Assistant
                     </button>
                   </div>
                 </div>
@@ -740,9 +741,10 @@ function Dashboard({ user, onLogout }) {
                     <Package className="h-4 w-4 text-[#171717]" />
                     <span>Total Products</span>
                   </div>
-                  <p className="mt-3 font-display text-3xl font-bold text-[#171717]">
+                  <p className="mt-2 font-display text-3xl font-bold text-[#171717]">
                     {rawProducts.length}
                   </p>
+                  <p className="mt-1 text-xs text-[#666666]">Registered in vault</p>
                 </button>
 
                 <button
@@ -754,8 +756,11 @@ function Dashboard({ user, onLogout }) {
                     <ShieldCheck className="h-4 w-4" />
                     <span>Active Warranties</span>
                   </div>
-                  <p className="mt-3 font-display text-3xl font-bold text-[#171717]">
+                  <p className="mt-2 font-display text-3xl font-bold text-[#171717]">
                     {warrantyOverview.active}
+                  </p>
+                  <p className="mt-1 text-xs font-medium text-[#171717]/75">
+                    Currently covered
                   </p>
                 </button>
 
@@ -768,9 +773,10 @@ function Dashboard({ user, onLogout }) {
                     <Clock className="h-4 w-4 text-[#171717]" />
                     <span>Expiring Soon</span>
                   </div>
-                  <p className="mt-3 font-display text-3xl font-bold text-[#171717]">
+                  <p className="mt-2 font-display text-3xl font-bold text-[#171717]">
                     {warrantyOverview.expiringSoon}
                   </p>
+                  <p className="mt-1 text-xs text-[#666666]">Within 30 days</p>
                 </button>
 
                 <button
@@ -782,39 +788,43 @@ function Dashboard({ user, onLogout }) {
                     <Trash2 className="h-4 w-4 text-[#171717]" />
                     <span>Expired</span>
                   </div>
-                  <p className="mt-3 font-display text-3xl font-bold text-[#171717]">
+                  <p className="mt-2 font-display text-3xl font-bold text-[#171717]">
                     {warrantyOverview.expired}
                   </p>
+                  <p className="mt-1 text-xs text-[#666666]">Past expiry date</p>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => setActivePage('Warranty Alerts')}
-                  className="pn-card pn-card-hover p-5 text-left"
+                  className="pn-card pn-card-hover flex items-center justify-between gap-2 p-5 text-left"
                 >
-                  <div className="flex items-center gap-2 text-xs font-semibold text-[#555555]">
-                    <Award className="h-4 w-4 text-[#171717]" />
-                    <span>Closest Expiry</span>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 text-xs font-semibold text-[#555555]">
+                      <Award className="h-4 w-4 shrink-0 text-[#171717]" />
+                      <span>Closest Expiry</span>
+                    </div>
+                    {warrantyOverview.closestUpcoming ? (
+                      <>
+                        <p
+                          className="mt-2 truncate font-display text-lg font-bold text-[#171717]"
+                          title={warrantyOverview.closestUpcoming.name}
+                        >
+                          {warrantyOverview.closestUpcoming.name}
+                        </p>
+                        <p className="mt-0.5 text-xs font-medium text-[#666666]">
+                          {warrantyOverview.closestUpcoming.daysRemaining === 0
+                            ? 'Expires today'
+                            : `${warrantyOverview.closestUpcoming.daysRemaining} days left`}
+                        </p>
+                      </>
+                    ) : (
+                      <p className="mt-2 text-sm font-medium text-[#666666]">
+                        No active warranty
+                      </p>
+                    )}
                   </div>
-                  {warrantyOverview.closestUpcoming ? (
-                    <>
-                      <p
-                        className="mt-3 truncate font-display text-lg font-bold text-[#171717]"
-                        title={warrantyOverview.closestUpcoming.name}
-                      >
-                        {warrantyOverview.closestUpcoming.name}
-                      </p>
-                      <p className="mt-0.5 text-xs font-medium text-[#666666]">
-                        {warrantyOverview.closestUpcoming.daysRemaining === 0
-                          ? 'Expires today'
-                          : `${warrantyOverview.closestUpcoming.daysRemaining} days left`}
-                      </p>
-                    </>
-                  ) : (
-                    <p className="mt-3 text-sm font-medium text-[#666666]">
-                      No active warranty
-                    </p>
-                  )}
+                  <ChevronRight className="h-4 w-4 shrink-0 text-[#666666]" />
                 </button>
               </section>
 
