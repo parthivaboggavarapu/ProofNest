@@ -393,7 +393,24 @@ function MyProducts({
     } catch (err) {
       setOcrStatus('failed')
       setOcrPreview(null)
-      setOcrMessage(err.message || 'Invoice extraction failed. You can still enter details manually.')
+      const isTimeout =
+        err?.code === 'AI_SERVICE_TIMEOUT' ||
+        err?.code === 'REQUEST_TIMEOUT' ||
+        err?.status === 504
+      const isUnavailable =
+        err?.code === 'AI_SERVICE_UNAVAILABLE' ||
+        err?.status === 503
+      if (isTimeout) {
+        setOcrMessage(
+          'Processing timed out — the AI service may be waking up. Your uploaded invoice is preserved; click Retry or fill fields manually.'
+        )
+      } else if (isUnavailable) {
+        setOcrMessage(
+          'AI service is temporarily unavailable. Your uploaded invoice is preserved; click Retry or fill fields manually.'
+        )
+      } else {
+        setOcrMessage(err.message || 'Invoice extraction failed. You can still enter details manually.')
+      }
     }
   }
 

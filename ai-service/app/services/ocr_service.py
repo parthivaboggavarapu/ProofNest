@@ -11,7 +11,7 @@ from app.config import settings
 
 logger = logging.getLogger("proofnest-ocr-service")
 
-MAX_OCR_DIMENSION = 3200
+MAX_OCR_DIMENSION = 2400
 MIN_UPSCALE_DIMENSION = 1400
 
 
@@ -239,9 +239,10 @@ class OcrService:
             primary_text, confidence = self._reconstruct_text_and_confidence(data_psm3)
 
             text_psm6 = ""
+            primary_chars = len(re.sub(r"\s+", "", primary_text))
             if multi_pass and (
-                len(re.sub(r"\s+", "", primary_text)) < 20
-                or (confidence is not None and confidence < 0.78)
+                primary_chars < 120
+                or (confidence is not None and confidence < 0.72 and primary_chars < 400)
             ):
                 try:
                     data_psm6 = pytesseract.image_to_data(

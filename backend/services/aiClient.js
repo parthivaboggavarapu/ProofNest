@@ -126,23 +126,48 @@ class AiServiceClient {
   }
 
   async extractDocument({ buffer, filename, mimeType, documentType, userOpenRouterKey }) {
-    const form = new FormData();
-    const blob = new Blob([buffer], {
-      type: mimeType || "application/octet-stream",
-    });
-    form.append("file", blob, filename || "document");
-    if (documentType) {
-      form.append("document_type", documentType);
-    }
+    const makeForm = () => {
+      const form = new FormData();
+      const blob = new Blob([buffer], {
+        type: mimeType || "application/octet-stream",
+      });
+      form.append("file", blob, filename || "document");
+      if (documentType) {
+        form.append("document_type", documentType);
+      }
+      return form;
+    };
 
-    return this._request(
-      "/ai/extract",
-      {
-        method: "POST",
-        body: form,
-      },
-      userOpenRouterKey
-    );
+    try {
+      return await this._request(
+        "/ai/extract",
+        {
+          method: "POST",
+          body: makeForm(),
+        },
+        userOpenRouterKey
+      );
+    } catch (err) {
+      // Retry once on transient cold-start 502/503 from sleeping AI host
+      const isTransientWakeError =
+        err &&
+        (err.statusCode === 502 || err.statusCode === 503) &&
+        (err.code === "AI_SERVICE_UNAVAILABLE" ||
+          err.code === "AI_SERVICE_ERROR" ||
+          err.code === "AI_FEATURE_UNAVAILABLE");
+      if (!isTransientWakeError || this.timeoutMs < 5000) {
+        throw err;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      return this._request(
+        "/ai/extract",
+        {
+          method: "POST",
+          body: makeForm(),
+        },
+        userOpenRouterKey
+      );
+    }
   }
 
   async classifyDocument({ buffer, filename, mimeType, text, userOpenRouterKey }) {

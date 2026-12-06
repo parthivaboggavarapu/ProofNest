@@ -655,6 +655,37 @@ test("Backend Product, Document/GridFS, Repair, and AI APIs", async (t) => {
     assert.strictEqual(mockRes.statusCode, 504);
     assert.strictEqual(mockRes.body.error.code, "AI_SERVICE_TIMEOUT");
     assert.strictEqual(mockRes.body.error.message, "AI service request timed out");
+
+    // Transient 502/503 cold-start wake-up retries once and succeeds
+    let wakeAttempts = 0;
+    const wakeRetryClient = new AiServiceClient({
+      baseUrl: "https://ai.example.com",
+      apiKey: "my-secret-key",
+      environment: "production",
+      timeoutMs: 10000,
+      fetchImpl: async () => {
+        wakeAttempts += 1;
+        if (wakeAttempts === 1) {
+          return {
+            ok: false,
+            status: 503,
+            text: async () => JSON.stringify({ detail: "Service waking up" }),
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          text: async () => JSON.stringify({ success: true, full_text: "Invoice #123" }),
+        };
+      },
+    });
+    const wakeRes = await wakeRetryClient.extractDocument({
+      buffer: Buffer.from("%PDF-1.4\n"),
+      filename: "wake.pdf",
+      mimeType: "application/pdf",
+    });
+    assert.strictEqual(wakeAttempts, 2);
+    assert.strictEqual(wakeRes.success, true);
   });
 
   await t.test("AI chat loads all saved user products with warranty summary and respects ENABLE_OCR=false", async () => {

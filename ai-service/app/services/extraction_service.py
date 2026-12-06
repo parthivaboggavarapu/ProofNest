@@ -1246,13 +1246,16 @@ class ExtractionService:
                 "warnings": ["Document text is empty."]
             }
 
-        # If user-scoped OpenRouter API key is provided, attempt LLM extraction
+        # If user-scoped OpenRouter API key is provided, attempt LLM extraction with a fast budget
         if openrouter_service.is_valid_api_key(user_api_key):
             prompt = self._build_extraction_prompt(doc_type, sanitized)
             res = openrouter_service.generate_chat_completion(
                 messages=[{"role": "user", "content": prompt}],
                 temperature=0.0,
                 api_key=user_api_key,
+                timeout_seconds=12.0,
+                max_retries=1,
+                allow_fallback=False,
             )
 
             if res.get("success"):

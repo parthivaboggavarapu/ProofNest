@@ -160,10 +160,10 @@ const validateEnv = (source) => {
     source.AI_SERVICE_TIMEOUT_MS.trim() !== ""
   ) {
     const parsedTimeout = Number(source.AI_SERVICE_TIMEOUT_MS.trim());
-    if (!Number.isInteger(parsedTimeout) || parsedTimeout < 1000 || parsedTimeout > 120000) {
+    if (!Number.isInteger(parsedTimeout) || parsedTimeout < 1000 || parsedTimeout > 180000) {
       errors.push({
         field: "AI_SERVICE_TIMEOUT_MS",
-        message: "AI_SERVICE_TIMEOUT_MS must be an integer between 1000 and 120000",
+        message: "AI_SERVICE_TIMEOUT_MS must be an integer between 1000 and 180000",
       });
     } else {
       aiServiceTimeoutMs = parsedTimeout;
