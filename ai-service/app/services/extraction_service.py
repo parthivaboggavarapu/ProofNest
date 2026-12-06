@@ -1131,9 +1131,15 @@ class ExtractionService:
             add_val = float(add_cost_m.group(1).replace(",", "")) if add_cost_m else None
             tax_val = float(tax_m.group(1).replace(",", "")) if tax_m else None
             total_val = float(total_rep_m.group(1).replace(",", "")) if total_rep_m else amount
+            amount_conflict_warning = None
             if words_amt is not None and words_amt >= 100:
                 if total_val is None or total_val < 100:
                     total_val = words_amt
+                elif abs(words_amt - total_val) / max(words_amt, total_val) > 0.02:
+                    amount_conflict_warning = (
+                        f"Conflicting numeric amount ({total_val}) and written-words amount ({words_amt}) detected; "
+                        "please verify and confirm the correct total."
+                    )
 
             rep_w_dur_m = re.search(
                 r"\b(?:Repair\s*Warranty|Service\s*Warranty)\s*[:\-]?\s*(\d+[\s\-]*(?:year|month|day|yr|mo)s?)",
@@ -1178,6 +1184,7 @@ class ExtractionService:
                 "repair_warranty_duration": rep_w_dur_m.group(1) if rep_w_dur_m else None,
                 "repair_warranty_start_date": self._parse_tolerant_date(rep_w_start_m.group(1).strip()) if rep_w_start_m else None,
                 "repair_warranty_expiry": self._parse_tolerant_date(rep_w_exp_m.group(1).strip()) if rep_w_exp_m else None,
+                "_amount_conflict_warning": amount_conflict_warning,
             }
 
         elif doc_type == DocumentTypeEnum.INSURANCE:
@@ -1499,6 +1506,7 @@ class ExtractionService:
         # 5. Deterministic Date & Warranty Calculation
         t_post_start = time.perf_counter()
         inferred_fields = list(raw_entities.pop("_inferred_fields", []) or [])
+        amount_conflict_warning = raw_entities.pop("_amount_conflict_warning", None)
         w_res = warranty_service.post_process_extracted_data(doc_type, raw_entities)
         normalized_data = w_res["normalized_data"]
         all_warnings.extend(w_res["warnings"])
@@ -1552,6 +1560,11 @@ class ExtractionService:
             for meta_f in ("purchase_date", "invoice_number", "warranty_start_date", "warranty_expiry_date", "repair_date", "service_reference", "receipt_number", "total_repair_cost"):
                 if normalized_data.get(meta_f) is not None:
                     uncertain_fields.append(meta_f)
+        if amount_conflict_warning:
+            all_warnings.append(amount_conflict_warning)
+            if "total_repair_cost" not in uncertain_fields:
+                uncertain_fields.append("total_repair_cost")
+            requires_review = True
         if uncertain_fields or inferred_fields:
             requires_review = True
 

@@ -485,3 +485,32 @@ def test_repair_confidence_fair_credit_and_missing_warranty_date_safety():
     assert ext["total_repair_cost"] == 1593.0
     assert ext["repair_warranty_start_date"] is None
     assert ext["repair_warranty_expiry"] is None
+
+
+def test_repair_conflicting_printed_and_words_amount_flags_ambiguity():
+    text = (
+        "Infinity Service Centre\n"
+        "Repair Date: 2026-07-01\n"
+        "Amount in words: Eight Thousand Five Hundred\n"
+        "Total Amount Collected: INR 520.00\n"
+    )
+    # Minimal PDF wrapper to exercise process_file_pipeline end-to-end
+    import io, pypdf
+    from PIL import Image, ImageDraw, ImageFont
+    img = Image.new("RGB", (1000, 450), color="white")
+    d = ImageDraw.Draw(img)
+    f = ImageFont.load_default(size=22)
+    for idx, line in enumerate(text.splitlines()):
+        d.text((30, 30 + idx * 55), line, fill="black", font=f)
+    pdf_buf = io.BytesIO()
+    img.save(pdf_buf, format="PDF", resolution=150.0)
+
+    res = extraction_service.process_file_pipeline(
+        pdf_buf.getvalue(),
+        "conflict_repair.pdf",
+        provided_doc_type=DocumentTypeEnum.REPAIR,
+        user_api_key=None,
+    )
+    assert res["requires_review"] is True
+    assert "total_repair_cost" in res["uncertain_fields"]
+    assert any("Conflicting" in w for w in res["warnings"])
