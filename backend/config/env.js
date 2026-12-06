@@ -184,7 +184,7 @@ const validateEnv = (source) => {
     typeof source.ENABLE_OCR === "string"
       ? source.ENABLE_OCR.trim().toLowerCase()
       : "";
-  let enableOcr = nodeEnv === "test";
+  let enableOcr = true;
   if (rawEnableOcr === "true") {
     enableOcr = true;
   } else if (rawEnableOcr === "false") {

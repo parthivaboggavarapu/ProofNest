@@ -140,6 +140,8 @@ const EMPTY_FORM = {
   categoryCustom: '',
   productType: '',
   typeCustom: '',
+  model: '',
+  serialNumber: '',
   purchaseDate: '',
   purchasePrice: '',
   warranty: '',
@@ -162,6 +164,8 @@ function MyProducts({
 }) {
   const [search, setSearch] = useState(initialSearch)
   const [filter, setFilter] = useState('All')
+  const [categoryFilter, setCategoryFilter] = useState('All')
+  const [brandFilter, setBrandFilter] = useState('All')
   const [sortBy, setSortBy] = useState('newest')
   const [showForm, setShowForm] = useState(false)
   const [editingProduct, setEditingProduct] = useState(null)
@@ -172,6 +176,9 @@ function MyProducts({
   const [uploadedDocumentId, setUploadedDocumentId] = useState(null)
   const [ocrStatus, setOcrStatus] = useState('idle')
   const [ocrMessage, setOcrMessage] = useState('')
+  const [ocrPreview, setOcrPreview] = useState(null)
+  const [showOcrRawText, setShowOcrRawText] = useState(false)
+  const [ocrConfirmed, setOcrConfirmed] = useState(false)
   const [formError, setFormError] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [formData, setFormData] = useState(EMPTY_FORM)
@@ -202,6 +209,28 @@ function MyProducts({
 
   const suggestions = getProductSuggestions(formData.name)
 
+  const availableCategories = useMemo(
+    () =>
+      [...new Set(products.map((p) => (p.category || '').trim()).filter(Boolean))].sort((a, b) =>
+        a.localeCompare(b)
+      ),
+    [products]
+  )
+
+  const availableBrands = useMemo(
+    () =>
+      [...new Set(products.map((p) => (p.brand || '').trim()).filter(Boolean))].sort((a, b) =>
+        a.localeCompare(b)
+      ),
+    [products]
+  )
+
+  const hasActiveFilters =
+    Boolean(search.trim()) ||
+    filter !== 'All' ||
+    categoryFilter !== 'All' ||
+    brandFilter !== 'All'
+
   const filteredProducts = useMemo(() => {
     const searchText = search.toLowerCase().trim()
     const list = products.filter((product) => {
@@ -209,10 +238,16 @@ function MyProducts({
         !searchText ||
         (product.name || '').toLowerCase().includes(searchText) ||
         (product.category || '').toLowerCase().includes(searchText) ||
-        (product.brand || '').toLowerCase().includes(searchText)
+        (product.brand || '').toLowerCase().includes(searchText) ||
+        (product.model || '').toLowerCase().includes(searchText) ||
+        (product.serialNumber || '').toLowerCase().includes(searchText)
 
       const matchesFilter = filter === 'All' || product.status === filter
-      return matchesSearch && matchesFilter
+      const matchesCategory =
+        categoryFilter === 'All' || (product.category || '').trim() === categoryFilter
+      const matchesBrand =
+        brandFilter === 'All' || (product.brand || '').trim() === brandFilter
+      return matchesSearch && matchesFilter && matchesCategory && matchesBrand
     })
 
     if (sortBy === 'name') {
@@ -226,7 +261,7 @@ function MyProducts({
       })
     }
     return list
-  }, [products, search, filter, sortBy])
+  }, [products, search, filter, categoryFilter, brandFilter, sortBy])
 
   const resetModalState = () => {
     setShowForm(false)
@@ -236,6 +271,9 @@ function MyProducts({
     setUploadedDocumentId(null)
     setOcrStatus('idle')
     setOcrMessage('')
+    setOcrPreview(null)
+    setShowOcrRawText(false)
+    setOcrConfirmed(false)
     setFormError('')
     setMode('manual')
   }
@@ -261,6 +299,8 @@ function MyProducts({
       categoryCustom: product.category && !catInList ? product.category : '',
       productType: typeVal ? (typeInList ? typeVal : 'Other') : '',
       typeCustom: typeVal && !typeInList ? typeVal : '',
+      model: product.model || '',
+      serialNumber: product.serialNumber || '',
       purchaseDate: toCalendarDateKey(product.purchaseDate) || '',
       purchasePrice:
         typeof product.purchasePrice === 'number' ? String(product.purchasePrice) : '',
@@ -275,22 +315,26 @@ function MyProducts({
     if (!IS_OCR_ENABLED) {
       setOcrStatus('idle')
       setOcrMessage('')
+      setOcrPreview(null)
       return
     }
     setOcrStatus(isRetry ? 'retrying' : 'extracting')
     setOcrMessage('Extracting text from your invoice...')
+    setOcrConfirmed(false)
 
     try {
       const result = await aiApi.extractByDocumentId(documentId)
-      const mapped = mapExtractedFieldsToForm(result)
-
-      if (!mapped) {
-        setOcrStatus('failed')
-        setOcrMessage('Could not extract invoice text automatically. Please fill in details manually.')
-        return
-      }
+      const mapped = mapExtractedFieldsToForm(result, formData)
 
       if (!mapped.hasReadableText || !result?.success) {
+        setOcrPreview({
+          confidence: Number(result?.confidence || 0),
+          requiresReview: true,
+          fullText: result?.full_text || '',
+          extractedData: result?.extracted_data || {},
+          filledFields: [],
+          warnings: result?.warnings || [],
+        })
         setOcrStatus('failed')
         setOcrMessage(
           'No readable text could be extracted from this invoice. Please enter details manually or retry.'
@@ -298,36 +342,47 @@ function MyProducts({
         return
       }
 
-      setFormData((previous) => {
-        const next = { ...previous }
-        const applyIfEmpty = (field, value) => {
-          if (!previous[field] && value) next[field] = value
-        }
-        applyIfEmpty('name', mapped.name)
-        applyIfEmpty('brand', mapped.brand)
-        applyIfEmpty('brandCustom', mapped.brandCustom)
-        applyIfEmpty('category', mapped.category)
-        applyIfEmpty('categoryCustom', mapped.categoryCustom)
-        applyIfEmpty('purchaseDate', mapped.purchaseDate)
-        applyIfEmpty('purchasePrice', mapped.purchasePrice)
-        applyIfEmpty('warranty', mapped.warranty)
-        applyIfEmpty('warrantyCustom', mapped.warrantyCustom)
-        return next
+      const normalizedWarranty =
+        WARRANTY_OPTIONS.find(
+          (opt) => opt.toLowerCase() === String(mapped.nextForm.warranty || '').toLowerCase()
+        ) || mapped.nextForm.warranty
+
+      const extracted = result?.extracted_data || {}
+      const updatedForm = {
+        ...mapped.nextForm,
+        warranty: normalizedWarranty,
+        model: formData.model || extracted.model_number || '',
+        serialNumber: formData.serialNumber || extracted.serial_number || '',
+      }
+      setFormData(updatedForm)
+
+      const filledList = [...mapped.filledFields]
+      if (!formData.model && extracted.model_number) filledList.push('Model Number')
+      if (!formData.serialNumber && extracted.serial_number) filledList.push('Serial Number')
+
+      setOcrPreview({
+        confidence: Number(result?.confidence || 0),
+        requiresReview: Boolean(result?.requires_review),
+        fullText: result?.full_text || '',
+        extractedData: extracted,
+        filledFields: filledList,
+        warnings: result?.warnings || [],
       })
 
-      if (mapped.populatedFields.length > 0 && !mapped.requiresReview) {
+      if (filledList.length > 0 && !result?.requires_review) {
         setOcrStatus('success')
-        setOcrMessage(`Autofilled: ${mapped.populatedFields.join(', ')}. Review and save.`)
+        setOcrMessage(`Autofilled: ${filledList.join(', ')}. Review and confirm before saving.`)
       } else {
         setOcrStatus('warning')
         setOcrMessage(
-          mapped.populatedFields.length > 0
-            ? `Partially autofilled (${mapped.populatedFields.join(', ')}). Please verify.`
-            : 'Invoice text extracted, but no structured fields matched confidently.'
+          filledList.length > 0
+            ? `Partially autofilled (${filledList.join(', ')}). Please review and complete missing fields.`
+            : 'Text extracted from invoice, but product details need manual confirmation.'
         )
       }
     } catch (err) {
       setOcrStatus('failed')
+      setOcrPreview(null)
       setOcrMessage(err.message || 'Invoice extraction failed. You can still enter details manually.')
     }
   }
@@ -400,7 +455,8 @@ function MyProducts({
         await onEditProduct(editingProduct._id, {
           name: formData.name.trim(),
           brand: finalBrand || '',
-          model: finalType || '',
+          model: formData.model.trim() || finalType || '',
+          serialNumber: formData.serialNumber.trim() || '',
           category: finalCategory,
           purchaseDate: formData.purchaseDate || null,
           purchasePrice: parsedPrice,
@@ -413,6 +469,8 @@ function MyProducts({
             brand: finalBrand || '',
             category: finalCategory,
             productType: finalType || '',
+            model: formData.model.trim() || finalType || '',
+            serialNumber: formData.serialNumber.trim() || '',
             purchaseDate: formData.purchaseDate || '',
             purchasePrice: parsedPrice,
             warranty: finalWarranty || 'No',
@@ -553,6 +611,34 @@ function MyProducts({
           ))}
 
           <select
+            aria-label="Filter by category"
+            value={categoryFilter}
+            onChange={(e) => setCategoryFilter(e.target.value)}
+            className="rounded-xl border-2 border-[#171717] bg-white px-3 py-2 text-xs font-bold outline-none"
+          >
+            <option value="All">All Categories</option>
+            {availableCategories.map((cat) => (
+              <option key={cat} value={cat}>
+                {cat}
+              </option>
+            ))}
+          </select>
+
+          <select
+            aria-label="Filter by brand"
+            value={brandFilter}
+            onChange={(e) => setBrandFilter(e.target.value)}
+            className="rounded-xl border-2 border-[#171717] bg-white px-3 py-2 text-xs font-bold outline-none"
+          >
+            <option value="All">All Brands</option>
+            {availableBrands.map((brand) => (
+              <option key={brand} value={brand}>
+                {brand}
+              </option>
+            ))}
+          </select>
+
+          <select
             aria-label="Sort products"
             value={sortBy}
             onChange={(e) => setSortBy(e.target.value)}
@@ -562,6 +648,21 @@ function MyProducts({
             <option value="name">Sort: Name A–Z</option>
             <option value="expiry">Sort: Warranty Expiry</option>
           </select>
+
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearch('')
+                setFilter('All')
+                setCategoryFilter('All')
+                setBrandFilter('All')
+              }}
+              className="rounded-xl border-2 border-[#171717] bg-[#ECEDE8] px-3 py-2 text-xs font-bold hover:bg-[#B8FF3B]"
+            >
+              Clear Filters
+            </button>
+          )}
         </div>
       </div>
 
@@ -776,6 +877,82 @@ function MyProducts({
                   {toCalendarDateKey(detailProduct.warrantyExpiry) || 'No warranty recorded'}
                 </p>
               </div>
+              {detailProduct.serialNumber && (
+                <div className="col-span-2 rounded-xl border-2 border-[#171717] bg-[#F7F7F2] p-3.5">
+                  <p className="text-xs font-bold uppercase text-[#666666]">Serial Number</p>
+                  <p className="mt-1 font-mono text-xs font-bold">{detailProduct.serialNumber}</p>
+                </div>
+              )}
+            </div>
+
+            {/* PRODUCT LIFECYCLE TIMELINE */}
+            <div className="mt-5">
+              <p className="text-xs font-bold uppercase tracking-wider text-[#666666]">
+                Product Lifecycle Timeline
+              </p>
+              {(() => {
+                const events = []
+                if (detailProduct.purchaseDate) {
+                  events.push({
+                    id: 'purchase',
+                    date: toCalendarDateKey(detailProduct.purchaseDate),
+                    title: 'Purchased',
+                    detail:
+                      typeof detailProduct.purchasePrice === 'number'
+                        ? `INR ${detailProduct.purchasePrice.toLocaleString()}`
+                        : 'Purchase recorded',
+                  })
+                }
+                getProductDocs(detailProduct._id).forEach((doc) => {
+                  events.push({
+                    id: `doc-${doc._id}`,
+                    date: toCalendarDateKey(doc.createdAt || doc.uploadedAt || detailProduct.createdAt),
+                    title: `Document Uploaded (${(doc.type || 'document').toUpperCase()})`,
+                    detail: doc.title || doc.fileName,
+                  })
+                })
+                getProductRepairs(detailProduct._id).forEach((repair) => {
+                  events.push({
+                    id: `repair-${repair._id}`,
+                    date: toCalendarDateKey(repair.repairDate || repair.createdAt),
+                    title: `Repair: ${repair.issue}`,
+                    detail: `INR ${Number(repair.repairCost || 0).toLocaleString()} · ${(repair.status || 'requested').replace('_', ' ')}`,
+                  })
+                })
+                if (detailProduct.warrantyExpiry) {
+                  const wInfo = evaluateWarrantyStatus(detailProduct)
+                  events.push({
+                    id: 'warranty',
+                    date: wInfo.expiryKey,
+                    title:
+                      wInfo.daysRemaining < 0
+                        ? 'Warranty Expired'
+                        : 'Warranty Coverage Ends',
+                    detail:
+                      wInfo.daysRemaining < 0
+                        ? `Expired ${Math.abs(wInfo.daysRemaining)} days ago`
+                        : `${wInfo.daysRemaining} days remaining`,
+                  })
+                }
+                events.sort((a, b) => (a.date || '').localeCompare(b.date || ''))
+                return events.length === 0 ? (
+                  <p className="mt-2 text-sm text-[#666666]">
+                    Add purchase date, warranty, or documents to build this lifecycle timeline.
+                  </p>
+                ) : (
+                  <div className="mt-2 space-y-2 border-l-2 border-[#171717] pl-3">
+                    {events.map((ev) => (
+                      <div key={ev.id} className="rounded-xl border border-[#171717] bg-[#F7F7F2] px-3 py-2 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-[#171717]">{ev.title}</span>
+                          <span className="font-mono text-[11px] text-[#666666]">{ev.date || 'Date N/A'}</span>
+                        </div>
+                        <p className="mt-0.5 text-[#666666]">{ev.detail}</p>
+                      </div>
+                    ))}
+                  </div>
+                )
+              })()}
             </div>
 
             <div className="mt-5">
@@ -1010,26 +1187,79 @@ function MyProducts({
               )}
 
               {IS_OCR_ENABLED && ocrStatus !== 'idle' && (
-                <div className="flex items-center justify-between gap-3 rounded-xl border-2 border-[#171717] bg-[#F7F7F2] p-3 text-xs font-semibold">
-                  <span className="flex items-center gap-2">
-                    {(ocrStatus === 'uploading' || ocrStatus === 'extracting' || ocrStatus === 'retrying') && (
-                      <Loader2 className="h-4 w-4 animate-spin" />
+                <div className="space-y-2 rounded-xl border-2 border-[#171717] bg-[#F7F7F2] p-3 text-xs">
+                  <div className="flex items-center justify-between gap-3 font-semibold">
+                    <span className="flex items-center gap-2">
+                      {(ocrStatus === 'uploading' || ocrStatus === 'extracting' || ocrStatus === 'retrying') && (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      )}
+                      {ocrStatus === 'success' && <CheckCircle2 className="h-4 w-4 text-emerald-700" />}
+                      {(ocrStatus === 'warning' || ocrStatus === 'failed') && (
+                        <AlertTriangle className="h-4 w-4 text-amber-700" />
+                      )}
+                      {ocrMessage}
+                    </span>
+                    {ocrStatus === 'failed' && uploadedDocumentId && (
+                      <button
+                        type="button"
+                        onClick={() => runOcrExtraction(uploadedDocumentId, true)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-[#171717] bg-white px-2.5 py-1"
+                      >
+                        <RotateCw className="h-3 w-3" />
+                        Retry
+                      </button>
                     )}
-                    {ocrStatus === 'success' && <CheckCircle2 className="h-4 w-4 text-emerald-700" />}
-                    {(ocrStatus === 'warning' || ocrStatus === 'failed') && (
-                      <AlertTriangle className="h-4 w-4 text-amber-700" />
-                    )}
-                    {ocrMessage}
-                  </span>
-                  {ocrStatus === 'failed' && uploadedDocumentId && (
-                    <button
-                      type="button"
-                      onClick={() => runOcrExtraction(uploadedDocumentId, true)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-[#171717] bg-white px-2.5 py-1"
-                    >
-                      <RotateCw className="h-3 w-3" />
-                      Retry
-                    </button>
+                  </div>
+
+                  {ocrPreview && (
+                    <div className="space-y-2 border-t border-[#ECEDE8] pt-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-bold text-[#171717]">
+                          OCR Confidence: {Math.round((ocrPreview.confidence || 0) * 100)}%
+                        </span>
+                        <div className="flex items-center gap-2">
+                          {ocrPreview.fullText && (
+                            <button
+                              type="button"
+                              onClick={() => setShowOcrRawText((v) => !v)}
+                              className="rounded-lg border border-[#171717] bg-white px-2 py-0.5 font-bold hover:bg-[#ECEDE8]"
+                            >
+                              {showOcrRawText ? 'Hide Raw OCR Text' : 'View Raw OCR Text'}
+                            </button>
+                          )}
+                          {(ocrStatus === 'success' || ocrStatus === 'warning') && (
+                            <button
+                              type="button"
+                              onClick={() => setOcrConfirmed(true)}
+                              className={`rounded-lg border border-[#171717] px-2.5 py-0.5 font-bold ${
+                                ocrConfirmed ? 'bg-[#B8FF3B]' : 'bg-white hover:bg-[#B8FF3B]'
+                              }`}
+                            >
+                              {ocrConfirmed ? 'Confirmed' : 'Confirm Extracted Data'}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {(!formData.name || !formData.category || !formData.purchaseDate) && (
+                        <p className="rounded-lg border border-amber-400 bg-amber-50 px-2.5 py-1.5 text-[11px] font-semibold text-amber-900">
+                          Missing fields to verify:{' '}
+                          {[
+                            !formData.name && 'Product Name',
+                            !formData.category && 'Category',
+                            !formData.purchaseDate && 'Purchase Date',
+                          ]
+                            .filter(Boolean)
+                            .join(', ')}
+                        </p>
+                      )}
+
+                      {showOcrRawText && ocrPreview.fullText && (
+                        <pre className="max-h-36 overflow-y-auto whitespace-pre-wrap rounded-lg border border-[#171717] bg-white p-2.5 font-mono text-[11px] text-[#171717]">
+                          {ocrPreview.fullText}
+                        </pre>
+                      )}
+                    </div>
                   )}
                 </div>
               )}
@@ -1133,6 +1363,39 @@ function MyProducts({
                       setFormData({ ...formData, purchasePrice: e.target.value })
                     }
                     placeholder="e.g. 49999"
+                    className="w-full rounded-xl border-2 border-[#171717] bg-white px-3.5 py-2.5 text-sm outline-none focus:ring-2 focus:ring-[#B8FF3B]"
+                  />
+                </div>
+              </div>
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <label
+                    htmlFor="product-model"
+                    className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-[#171717]"
+                  >
+                    Model Number (Optional)
+                  </label>
+                  <input
+                    id="product-model"
+                    value={formData.model}
+                    onChange={(e) => setFormData({ ...formData, model: e.target.value })}
+                    placeholder="e.g. GL-T322RPZY"
+                    className="w-full rounded-xl border-2 border-[#171717] bg-white px-3.5 py-2.5 text-sm outline-none focus:ring-2 focus:ring-[#B8FF3B]"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="product-serial"
+                    className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-[#171717]"
+                  >
+                    Serial Number (Optional)
+                  </label>
+                  <input
+                    id="product-serial"
+                    value={formData.serialNumber}
+                    onChange={(e) => setFormData({ ...formData, serialNumber: e.target.value })}
+                    placeholder="e.g. SN-99887766"
                     className="w-full rounded-xl border-2 border-[#171717] bg-white px-3.5 py-2.5 text-sm outline-none focus:ring-2 focus:ring-[#B8FF3B]"
                   />
                 </div>

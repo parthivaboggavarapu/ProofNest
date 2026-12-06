@@ -806,7 +806,7 @@ test("Backend Product, Document/GridFS, Repair, and AI APIs", async (t) => {
     assert.strictEqual(largePortfolio.summary.productsTruncated, true);
     assert.strictEqual(largePortfolio.summary.totalPurchaseValue, 10500);
 
-    // 5. ENABLE_OCR defaults to false in development/production and blocks extractDocument
+    // 5. ENABLE_OCR defaults to true in development/production and blocks extractDocument when explicitly disabled
     const { validateEnv } = require("../config/env");
     const devEnv = validateEnv({
       NODE_ENV: "development",
@@ -815,7 +815,17 @@ test("Backend Product, Document/GridFS, Repair, and AI APIs", async (t) => {
       FRONTEND_URL: "http://localhost:5173",
       SESSION_SECRET: "a".repeat(32),
     });
-    assert.strictEqual(devEnv.ENABLE_OCR, false);
+    assert.strictEqual(devEnv.ENABLE_OCR, true);
+
+    const disabledEnv = validateEnv({
+      NODE_ENV: "development",
+      PORT: "5000",
+      MONGO_URI: "mongodb://127.0.0.1:27017/proofnest",
+      FRONTEND_URL: "http://localhost:5173",
+      SESSION_SECRET: "a".repeat(32),
+      ENABLE_OCR: "false",
+    });
+    assert.strictEqual(disabledEnv.ENABLE_OCR, false);
 
     let aiClientCalled = false;
     const disabledOcrController = createAiController({

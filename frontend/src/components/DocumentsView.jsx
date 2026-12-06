@@ -1,12 +1,14 @@
 import { useState } from 'react'
 import {
   Download,
+  Eye,
   FileImage,
   FileText,
   Package,
   Plus,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react'
 import { documentsApi } from '../api/client'
 
@@ -24,6 +26,7 @@ function DocumentsView({
   const [uploading, setUploading] = useState(false)
   const [error, setError] = useState('')
   const [confirmDeleteId, setConfirmDeleteId] = useState(null)
+  const [previewDoc, setPreviewDoc] = useState(null)
 
   const productMap = new Map(products.map((p) => [p._id, p]))
 
@@ -243,15 +246,25 @@ function DocumentsView({
                 </div>
 
                 <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-[#ECEDE8] pt-3">
-                  <a
-                    href={documentsApi.downloadUrl(doc._id)}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="pn-btn-outline inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs"
-                  >
-                    <Download className="h-3.5 w-3.5" />
-                    View / Download
-                  </a>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setPreviewDoc(doc)}
+                      className="inline-flex items-center gap-1.5 rounded-xl border-2 border-[#171717] bg-[#ECEDE8] px-3 py-1.5 text-xs font-bold hover:bg-[#B8FF3B]"
+                    >
+                      <Eye className="h-3.5 w-3.5" />
+                      Preview
+                    </button>
+                    <a
+                      href={documentsApi.downloadUrl(doc._id)}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="pn-btn-outline inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      Download
+                    </a>
+                  </div>
 
                   {confirmDeleteId === doc._id ? (
                     <div className="flex items-center gap-2">
@@ -284,6 +297,101 @@ function DocumentsView({
               </div>
             )
           })}
+        </div>
+      )}
+
+      {previewDoc && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="doc-preview-title"
+        >
+          <div className="pn-card max-h-[90vh] w-full max-w-2xl overflow-y-auto p-6">
+            <div className="flex items-start justify-between gap-4 border-b border-[#ECEDE8] pb-4">
+              <div className="min-w-0">
+                <span className="inline-block rounded-full border border-[#171717] bg-[#B8FF3B] px-2.5 py-0.5 text-[11px] font-bold uppercase">
+                  {previewDoc.type || 'document'}
+                </span>
+                <h3 id="doc-preview-title" className="mt-2 truncate font-display text-xl font-bold">
+                  {previewDoc.title || previewDoc.fileName}
+                </h3>
+                <p className="truncate text-xs text-[#666666]">
+                  {previewDoc.fileName}
+                  {previewDoc.mimeType ? ` · ${previewDoc.mimeType}` : ''}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewDoc(null)}
+                className="rounded-xl border-2 border-[#171717] p-1.5 hover:bg-[#ECEDE8]"
+                aria-label="Close document preview"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {previewDoc.extractedData &&
+              typeof previewDoc.extractedData === 'object' &&
+              Object.keys(previewDoc.extractedData).length > 0 && (
+                <div className="mt-4">
+                  <p className="text-xs font-bold uppercase tracking-wider text-[#666666]">
+                    Extracted Fields
+                  </p>
+                  <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                    {Object.entries(previewDoc.extractedData)
+                      .filter(([, val]) => val !== null && val !== undefined && val !== '')
+                      .map(([key, val]) => (
+                        <div
+                          key={key}
+                          className="rounded-xl border border-[#171717] bg-[#F7F7F2] px-3 py-2 text-xs"
+                        >
+                          <span className="font-bold uppercase text-[#666666]">
+                            {key.replace(/_/g, ' ')}:
+                          </span>{' '}
+                          <span className="font-semibold text-[#171717]">
+                            {typeof val === 'object' ? JSON.stringify(val) : String(val)}
+                          </span>
+                        </div>
+                      ))}
+                  </div>
+                </div>
+              )}
+
+            <div className="mt-4">
+              <p className="text-xs font-bold uppercase tracking-wider text-[#666666]">
+                Extracted Text
+              </p>
+              {previewDoc.extractedText ? (
+                <pre className="mt-2 max-h-64 overflow-y-auto whitespace-pre-wrap rounded-xl border-2 border-[#171717] bg-[#F7F7F2] p-3.5 font-mono text-xs text-[#171717]">
+                  {previewDoc.extractedText}
+                </pre>
+              ) : (
+                <p className="mt-2 rounded-xl border border-dashed border-[#CBD0C2] bg-[#FAFAF6] p-4 text-xs text-[#666666]">
+                  No OCR text has been stored for this document yet. Use Download to open the original file.
+                </p>
+              )}
+            </div>
+
+            <div className="mt-5 flex justify-end gap-3 border-t border-[#ECEDE8] pt-4">
+              <a
+                href={documentsApi.downloadUrl(previewDoc._id)}
+                target="_blank"
+                rel="noreferrer"
+                className="pn-btn-lime inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs"
+              >
+                <Download className="h-3.5 w-3.5" />
+                Download Original
+              </a>
+              <button
+                type="button"
+                onClick={() => setPreviewDoc(null)}
+                className="pn-btn-outline rounded-xl px-4 py-2 text-xs"
+              >
+                Close
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

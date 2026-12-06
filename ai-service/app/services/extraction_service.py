@@ -522,16 +522,63 @@ class ExtractionService:
 
         if doc_type == DocumentTypeEnum.INVOICE:
             inv_num_m = re.search(r"(?:invoice|inv)[ \t#:]+([a-zA-Z0-9\-]+)", text, re.IGNORECASE)
+            model_m = re.search(
+                r"\bModel(?:\s*(?:No\.?|Number|#))?\s*[:\-]\s*([A-Za-z0-9][A-Za-z0-9\-/_]{1,39})",
+                text,
+                re.IGNORECASE,
+            )
+            serial_m = re.search(
+                r"\b(?:Serial(?:\s*(?:No\.?|Number|#))?|S/N|IMEI)\s*[:\-]\s*([A-Za-z0-9][A-Za-z0-9\-/_]{2,39})",
+                text,
+                re.IGNORECASE,
+            )
+            phone_m = re.search(
+                r"\b(?:Phone|Tel|Mobile|Cell|Contact|Call\s*No)\s*[:\.\-]?\s*(\+?[0-9][0-9\s\-]{7,16})",
+                text,
+                re.IGNORECASE,
+            )
+            email_m = re.search(
+                r"\b([A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,})\b",
+                text,
+            )
+            seller_contact = (
+                re.sub(r"\s+", " ", phone_m.group(1)).strip()
+                if phone_m
+                else (email_m.group(1) if email_m else None)
+            )
+            w_start_m = re.search(
+                r"\bwarranty\s*start(?:\s*date)?\s*[:\-]\s*([^\n\r]{6,30})",
+                text,
+                re.IGNORECASE,
+            )
+            w_exp_m = re.search(
+                r"\b(?:warranty\s*expir(?:y|ation)|valid\s*(?:till|until)|expires\s*on)\s*[:\-]\s*([^\n\r]{6,30})",
+                text,
+                re.IGNORECASE,
+            )
+            warranty_start_date = (
+                self._parse_tolerant_date(w_start_m.group(1).strip())
+                if w_start_m
+                else (primary_date if warranty_details and primary_date else None)
+            )
+            warranty_expiry_date = (
+                self._parse_tolerant_date(w_exp_m.group(1).strip()) if w_exp_m else None
+            )
             extracted = {
                 "merchant": merchant,
                 "brand": None,
                 "product_name": product_cand,
                 "product_category": None,
+                "model_number": model_m.group(1) if model_m else None,
+                "serial_number": serial_m.group(1) if serial_m else None,
+                "seller_contact": seller_contact,
                 "purchase_date": primary_date,
                 "invoice_number": inv_num_m.group(1) if inv_num_m else None,
                 "purchase_amount": amount,
                 "currency": currency,
-                "warranty_details": warranty_details
+                "warranty_details": warranty_details,
+                "warranty_start_date": warranty_start_date,
+                "warranty_expiry_date": warranty_expiry_date,
             }
 
         elif doc_type == DocumentTypeEnum.RECEIPT:

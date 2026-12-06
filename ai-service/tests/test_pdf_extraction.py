@@ -66,3 +66,40 @@ def test_empty_scanned_pdf_requires_review():
     assert res["confidence"] == 0.0
     assert res["full_text"] == ""
     assert any("No readable text" in w or "empty" in w.lower() for w in res["warnings"])
+
+
+def test_scanned_pdf_rasterization_and_ocr_without_openrouter():
+    from PIL import Image, ImageDraw, ImageFont
+    from app.services.extraction_service import extraction_service
+
+    img = Image.new("RGB", (1100, 700), color="white")
+    draw = ImageDraw.Draw(img)
+    font = ImageFont.load_default(size=24)
+    lines = [
+        "TAX INVOICE",
+        "Nova Electronics Store",
+        "Invoice No: INV-SCAN-404",
+        "Date: 2026-05-12",
+        "Item: Sony Bravia 55 OLED TV",
+        "Model: XR-55A80L",
+        "Serial No: SN99887766",
+        "Warranty: 2 Years",
+        "Total: INR 125000.00",
+    ]
+    y = 40
+    for line in lines:
+        draw.text((40, y), line, fill="black", font=font)
+        y += 55
+
+    pdf_buf = io.BytesIO()
+    img.save(pdf_buf, format="PDF", resolution=150.0)
+
+    res = extraction_service.process_file_pipeline(
+        pdf_buf.getvalue(),
+        "scanned_invoice.pdf",
+        user_api_key=None,
+    )
+    assert res["success"] is True
+    assert len(res["full_text"].strip()) > 20
+    assert "INV-SCAN-404" in res["full_text"] or res["extracted_data"].get("invoice_number") is not None
+    assert res["extracted_data"].get("currency") == "INR"

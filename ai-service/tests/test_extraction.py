@@ -203,3 +203,43 @@ def test_invoice_address_never_mapped_to_product_name():
         user_api_key=None,
     )
     assert res2["extracted"]["product_name"] == "UltraBook Pro 15"
+
+
+def test_invoice_extracts_model_serial_contact_and_warranty_dates():
+    text = (
+        "TAX INVOICE\n"
+        "Metro Electronics Store\n"
+        "Phone: +91 9876543210\n"
+        "Invoice No: INV-2026-88\n"
+        "Date: 2026-04-10\n"
+        "Product: LG Frost-Free Refrigerator\n"
+        "Model No: GL-T322RPZY\n"
+        "Serial No: SN-LG-445566\n"
+        "Warranty: 2 Years Comprehensive\n"
+        "Warranty Start Date: 2026-04-10\n"
+        "Warranty Expiry: 2028-04-10\n"
+        "Total: INR 34990.00\n"
+    )
+    res = extraction_service.extract_document_entities(
+        DocumentTypeEnum.INVOICE,
+        text,
+        user_api_key=None,
+    )
+    extracted = res["extracted"]
+    assert extracted["model_number"] == "GL-T322RPZY"
+    assert extracted["serial_number"] == "SN-LG-445566"
+    assert extracted["seller_contact"] == "+91 9876543210"
+    assert extracted["warranty_start_date"] == "2026-04-10"
+    assert extracted["warranty_expiry_date"] == "2028-04-10"
+
+    minimal_res = extraction_service.extract_document_entities(
+        DocumentTypeEnum.INVOICE,
+        "Best Buy\nDate: 2026-04-10\nTotal: $100.00\n",
+        user_api_key=None,
+    )
+    minimal = minimal_res["extracted"]
+    assert minimal["model_number"] is None
+    assert minimal["serial_number"] is None
+    assert minimal["seller_contact"] is None
+    assert minimal["warranty_start_date"] is None
+    assert minimal["warranty_expiry_date"] is None
