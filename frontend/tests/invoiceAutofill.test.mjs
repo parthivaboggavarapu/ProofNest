@@ -166,3 +166,52 @@ test('mapExtractedFieldsToForm safely handles null, undefined, malformed, and su
     assert.equal(res.nextForm.brand, 'Sony')
   }
 })
+
+test('mapExtractedFieldsToForm maps Vijaydigital invoice fields, DD/MM/YYYY date, model, and inferred/uncertain metadata', () => {
+  const result = {
+    success: true,
+    document_type: 'INVOICE',
+    confidence: 0.84,
+    ocr_confidence: 0.69,
+    extraction_confidence: 1.0,
+    inferred_fields: ['product_category'],
+    uncertain_fields: ['model_number', 'purchase_date', 'invoice_number'],
+    full_text: 'Vijaydigital TAX INVOICE Haier Air Conditioners HSU19NRS4-INV',
+    extracted_data: {
+      merchant: 'Vijaydigital',
+      brand: 'Haier',
+      product_name: 'Haier Air Conditioners',
+      product_category: 'Air Conditioner',
+      model_number: 'HSU19NRS4-INV',
+      purchase_date: '25/04/2018',
+      purchase_amount: 37500,
+      currency: 'INR',
+      invoice_number: 'VTVTSL-1248',
+    },
+  }
+
+  const formWithModel = { ...emptyForm(), model: '', serialNumber: '' }
+  const {
+    nextForm,
+    filledFields,
+    hasReadableText,
+    inferredFields,
+    uncertainFields,
+  } = mapExtractedFieldsToForm(result, formWithModel)
+
+  assert.equal(hasReadableText, true)
+  assert.equal(nextForm.name, 'Haier Air Conditioners')
+  assert.equal(nextForm.brand, 'Other')
+  assert.equal(nextForm.brandCustom, 'Haier')
+  assert.equal(nextForm.category, 'Other')
+  assert.equal(nextForm.categoryCustom, 'Air Conditioner')
+  assert.equal(nextForm.model, 'HSU19NRS4-INV')
+  assert.equal(nextForm.purchaseDate, '2018-04-25')
+  assert.equal(nextForm.purchasePrice, '37500')
+  assert.deepEqual(inferredFields, ['product_category'])
+  assert.deepEqual(uncertainFields, ['model_number', 'purchase_date', 'invoice_number'])
+  assert.equal(filledFields.includes('Product Name'), true)
+  assert.equal(filledFields.includes('Category'), true)
+  assert.equal(filledFields.includes('Purchase Date'), true)
+  assert.equal(filledFields.includes('Model Number'), true)
+})

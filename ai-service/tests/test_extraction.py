@@ -243,3 +243,72 @@ def test_invoice_extracts_model_serial_contact_and_warranty_dates():
     assert minimal["seller_contact"] is None
     assert minimal["warranty_start_date"] is None
     assert minimal["warranty_expiry_date"] is None
+
+
+def test_vijaydigital_tabular_invoice_extraction_without_openrouter():
+    text = (
+        "Vijaydigital\n"
+        "A Unit Of Vijay TV & Video Home\n"
+        "B.O Gandhi Chowk Tenali, Bose Road Tenali, Zinnah Tower, Guntur\n"
+        "TAX INVOICE\n"
+        "B. Chaitanya Lakshmi\n"
+        "TIN No. : GST.37AAEFV9015A1ZD\n"
+        "Invoice No. : VTVTSL-1248\n"
+        "Date : 25/04/2018\n"
+        "Salesmen(s) : Venka Rao\n"
+        "Description | Model | HSN No | Qty | Rate | NetValue\n"
+        "Haier Air Conditioners | HSU19NRS4-INV | 84158110 | 1 | 37,500 | 37,500\n"
+        "Total: 1 37,500\n"
+        "Amount : Thirty Seven Thousand Five Hundred\n"
+        "DISPATCH NOTE\n"
+        "ItemDescription | Modal | Qty | Free\n"
+        "Haier Air Conditioners | HSU19NRS4-INV | 1 | 0\n"
+    )
+    res = extraction_service.extract_document_entities(
+        DocumentTypeEnum.INVOICE,
+        text,
+        user_api_key=None,
+    )
+    ex = res["extracted"]
+    assert ex["merchant"] == "Vijaydigital"
+    assert ex["brand"] == "Haier"
+    assert ex["product_name"] == "Haier Air Conditioners"
+    assert ex["product_category"] == "Air Conditioner"
+    assert ex["model_number"] == "HSU19NRS4-INV"
+    assert ex["quantity"] == 1
+    assert ex["purchase_date"] == "2018-04-25"
+    assert ex["purchase_amount"] == 37500.0
+    assert ex["currency"] == "INR"
+    assert ex["invoice_number"] == "VTVTSL-1248"
+    assert ex["seller_contact"] == "Venka Rao"
+    assert ex["customer_name"] == "B. Chaitanya Lakshmi"
+    assert "product_category" in ex.get("_inferred_fields", [])
+    assert ex["serial_number"] is None
+    assert ex["warranty_expiry_date"] is None
+
+
+def test_varied_invoice_layouts_without_overfitting():
+    text = (
+        "Croma Retail Store\n"
+        "Bill Date: 12-08-2025\n"
+        "Invoice Number: CRM-77412\n"
+        "Bill To: Ananya Sharma\n"
+        "Particulars | Model Number | Qty | Unit Price | Total\n"
+        "LG Front Load Washing Machine | FHM1207SDM | 1 | 28,990.00 | 28,990.00\n"
+        "Grand Total: INR 28,990.00\n"
+    )
+    res = extraction_service.extract_document_entities(
+        DocumentTypeEnum.INVOICE,
+        text,
+        user_api_key=None,
+    )
+    ex = res["extracted"]
+    assert ex["merchant"] == "Croma Retail Store"
+    assert ex["brand"] == "LG"
+    assert ex["product_name"] == "LG Front Load Washing Machine"
+    assert ex["product_category"] == "Washing Machine"
+    assert ex["model_number"] == "FHM1207SDM"
+    assert ex["purchase_date"] == "2025-08-12"
+    assert ex["purchase_amount"] == 28990.0
+    assert ex["invoice_number"] == "CRM-77412"
+    assert ex["customer_name"] == "Ananya Sharma"

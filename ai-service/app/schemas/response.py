@@ -10,6 +10,22 @@ class BaseAiResponse(BaseModel):
     success: bool
     document_type: DocumentTypeEnum
     confidence: Optional[float] = Field(None, ge=0.0, le=1.0)
+    ocr_confidence: Optional[float] = Field(
+        None, ge=0.0, le=1.0,
+        description="Raw OCR text-recognition confidence"
+    )
+    extraction_confidence: Optional[float] = Field(
+        None, ge=0.0, le=1.0,
+        description="Structured field-extraction completeness/confidence"
+    )
+    inferred_fields: List[str] = Field(
+        default_factory=list,
+        description="Fields inferred from product/document context rather than explicitly labeled"
+    )
+    uncertain_fields: List[str] = Field(
+        default_factory=list,
+        description="Fields with low OCR confidence or ambiguous characters requiring review"
+    )
     requires_review: bool = False
     extracted_data: Dict[str, Any] = Field(
         default_factory=dict,
@@ -43,6 +59,22 @@ class ClassificationResponse(BaseModel):
     success: bool
     document_type: DocumentTypeEnum
     confidence: Optional[float] = Field(None, ge=0.0, le=1.0)
+    ocr_confidence: Optional[float] = Field(
+        None, ge=0.0, le=1.0,
+        description="Raw OCR text-recognition confidence"
+    )
+    extraction_confidence: Optional[float] = Field(
+        None, ge=0.0, le=1.0,
+        description="Structured field-extraction completeness/confidence"
+    )
+    inferred_fields: List[str] = Field(
+        default_factory=list,
+        description="Fields inferred from product/document context rather than explicitly labeled"
+    )
+    uncertain_fields: List[str] = Field(
+        default_factory=list,
+        description="Fields with low OCR confidence or ambiguous characters requiring review"
+    )
     requires_review: bool = False
     reasons: Optional[str] = None
     warnings: List[str] = Field(default_factory=list)

@@ -347,23 +347,31 @@ function MyProducts({
           (opt) => opt.toLowerCase() === String(mapped.nextForm.warranty || '').toLowerCase()
         ) || mapped.nextForm.warranty
 
-      const extracted = result?.extracted_data || {}
+      const extracted = result?.extracted_data || result?.extractedData || {}
       const updatedForm = {
         ...mapped.nextForm,
         warranty: normalizedWarranty,
-        model: formData.model || extracted.model_number || '',
-        serialNumber: formData.serialNumber || extracted.serial_number || '',
+        model: mapped.nextForm.model || formData.model || extracted.model_number || '',
+        serialNumber: mapped.nextForm.serialNumber || formData.serialNumber || extracted.serial_number || '',
       }
       setFormData(updatedForm)
 
       const filledList = [...mapped.filledFields]
-      if (!formData.model && extracted.model_number) filledList.push('Model Number')
-      if (!formData.serialNumber && extracted.serial_number) filledList.push('Serial Number')
+      if (!filledList.includes('Model Number') && !formData.model && extracted.model_number) {
+        filledList.push('Model Number')
+      }
+      if (!filledList.includes('Serial Number') && !formData.serialNumber && extracted.serial_number) {
+        filledList.push('Serial Number')
+      }
 
       setOcrPreview({
         confidence: Number(result?.confidence || 0),
+        ocrConfidence: result?.ocr_confidence ?? null,
+        extractionConfidence: result?.extraction_confidence ?? null,
+        inferredFields: mapped.inferredFields || [],
+        uncertainFields: mapped.uncertainFields || [],
         requiresReview: Boolean(result?.requires_review),
-        fullText: result?.full_text || '',
+        fullText: result?.full_text || result?.extractedText || '',
         extractedData: extracted,
         filledFields: filledList,
         warnings: result?.warnings || [],
@@ -1214,9 +1222,19 @@ function MyProducts({
                   {ocrPreview && (
                     <div className="space-y-2 border-t border-[#ECEDE8] pt-2">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-bold text-[#171717]">
-                          OCR Confidence: {Math.round((ocrPreview.confidence || 0) * 100)}%
-                        </span>
+                        <div className="flex flex-wrap items-center gap-2 font-bold text-[#171717]">
+                          <span>Overall: {Math.round((ocrPreview.confidence || 0) * 100)}%</span>
+                          {typeof ocrPreview.ocrConfidence === 'number' && (
+                            <span className="rounded bg-white px-1.5 py-0.5 text-[11px] font-semibold text-[#555555] border border-[#E2E4DC]">
+                              OCR Text: {Math.round(ocrPreview.ocrConfidence * 100)}%
+                            </span>
+                          )}
+                          {typeof ocrPreview.extractionConfidence === 'number' && (
+                            <span className="rounded bg-white px-1.5 py-0.5 text-[11px] font-semibold text-[#555555] border border-[#E2E4DC]">
+                              Fields: {Math.round(ocrPreview.extractionConfidence * 100)}%
+                            </span>
+                          )}
+                        </div>
                         <div className="flex items-center gap-2">
                           {ocrPreview.fullText && (
                             <button
@@ -1241,18 +1259,36 @@ function MyProducts({
                         </div>
                       </div>
 
-                      {(!formData.name || !formData.category || !formData.purchaseDate) && (
-                        <p className="rounded-lg border border-amber-400 bg-amber-50 px-2.5 py-1.5 text-[11px] font-semibold text-amber-900">
-                          Missing fields to verify:{' '}
-                          {[
-                            !formData.name && 'Product Name',
-                            !formData.category && 'Category',
-                            !formData.purchaseDate && 'Purchase Date',
-                          ]
-                            .filter(Boolean)
-                            .join(', ')}
+                      {ocrPreview.inferredFields?.length > 0 && (
+                        <p className="rounded-lg border border-sky-300 bg-sky-50 px-2.5 py-1 text-[11px] font-semibold text-sky-900">
+                          Inferred from product description:{' '}
+                          {ocrPreview.inferredFields.map((f) => f.replace(/_/g, ' ')).join(', ')}
                         </p>
                       )}
+
+                      {ocrPreview.uncertainFields?.length > 0 && (
+                        <p className="rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-900">
+                          Please verify uncertain fields:{' '}
+                          {ocrPreview.uncertainFields.map((f) => f.replace(/_/g, ' ')).join(', ')}
+                        </p>
+                      )}
+
+                      {(() => {
+                        const effectiveCat =
+                          formData.category === 'Other'
+                            ? formData.categoryCustom.trim()
+                            : formData.category
+                        const missing = [
+                          !formData.name.trim() && 'Product Name',
+                          !effectiveCat && 'Category',
+                          !formData.purchaseDate && 'Purchase Date',
+                        ].filter(Boolean)
+                        return missing.length > 0 ? (
+                          <p className="rounded-lg border border-amber-400 bg-amber-50 px-2.5 py-1.5 text-[11px] font-semibold text-amber-900">
+                            Missing fields to verify: {missing.join(', ')}
+                          </p>
+                        ) : null
+                      })()}
 
                       {showOcrRawText && ocrPreview.fullText && (
                         <pre className="max-h-36 overflow-y-auto whitespace-pre-wrap rounded-lg border border-[#171717] bg-white p-2.5 font-mono text-[11px] text-[#171717]">

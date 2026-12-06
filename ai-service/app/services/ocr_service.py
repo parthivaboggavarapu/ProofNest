@@ -11,7 +11,8 @@ from app.config import settings
 
 logger = logging.getLogger("proofnest-ocr-service")
 
-MAX_OCR_DIMENSION = 1800
+MAX_OCR_DIMENSION = 2400
+MIN_UPSCALE_DIMENSION = 1400
 
 
 class OcrService:
@@ -36,37 +37,43 @@ class OcrService:
     def preprocess_image(
         self,
         image: Image.Image,
-        upscale: bool = False,
-        contrast: float = 1.6,
-        sharpen: bool = False,
+        upscale: bool = True,
+        contrast: float = 1.0,
+        sharpen: bool = True,
         max_dimension: int = MAX_OCR_DIMENSION,
     ) -> Image.Image:
         """
         Preprocesses an image for fast, accurate OCR on CPU-constrained hosts:
         - Corrects EXIF rotation.
         - Downscales oversized photos (> max_dimension px) to bound Tesseract runtime.
-        - Optionally upscales very small images.
-        - Converts to grayscale and normalizes contrast.
+        - Upscales low/medium-resolution photos (< 1400px) so small table text reaches ~30px cap height.
+        - Converts to grayscale, normalizes contrast with autocontrast, and applies gentle unsharp masking.
         """
         image = ImageOps.exif_transpose(image)
 
         if max_dimension and (image.width > max_dimension or image.height > max_dimension):
             image = image.copy()
             image.thumbnail((max_dimension, max_dimension), Image.Resampling.LANCZOS)
-        elif upscale and (image.width < 1000 or image.height < 1000):
-            scale = 1.5
-            new_size = (int(image.width * scale), int(image.height * scale))
-            image = image.resize(new_size, Image.Resampling.LANCZOS)
+        elif upscale and image.width >= 100 and image.height >= 100 and (
+            image.width < MIN_UPSCALE_DIMENSION or image.height < MIN_UPSCALE_DIMENSION
+        ):
+            max_side = max(image.width, image.height)
+            scale = min(2.0, max_dimension / max_side) if max_dimension else 2.0
+            if scale > 1.05:
+                new_size = (int(image.width * scale), int(image.height * scale))
+                image = image.resize(new_size, Image.Resampling.LANCZOS)
 
         if image.mode != "L":
             image = image.convert("L")
+
+        image = ImageOps.autocontrast(image, cutoff=1)
 
         if contrast != 1.0:
             enhancer = ImageEnhance.Contrast(image)
             image = enhancer.enhance(contrast)
 
         if sharpen:
-            image = image.filter(ImageFilter.SHARPEN)
+            image = image.filter(ImageFilter.UnsharpMask(radius=1.0, percent=100, threshold=3))
 
         return image
 
@@ -182,7 +189,7 @@ class OcrService:
                     )
 
                 prep_start = time.perf_counter()
-                processed_img = self.preprocess_image(img, upscale=False, contrast=1.6)
+                processed_img = self.preprocess_image(img, upscale=True, contrast=1.45, sharpen=True)
                 preprocess_ms = round((time.perf_counter() - prep_start) * 1000, 1)
 
             tess_start = time.perf_counter()
@@ -194,7 +201,10 @@ class OcrService:
             primary_text, confidence = self._reconstruct_text_and_confidence(data_psm3)
 
             text_psm6 = ""
-            if multi_pass and len(re.sub(r"\s+", "", primary_text)) < 20:
+            if multi_pass and (
+                len(re.sub(r"\s+", "", primary_text)) < 20
+                or (confidence is not None and confidence < 0.78)
+            ):
                 try:
                     data_psm6 = pytesseract.image_to_data(
                         processed_img,
