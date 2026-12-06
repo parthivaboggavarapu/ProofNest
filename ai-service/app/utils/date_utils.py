@@ -104,9 +104,10 @@ def evaluate_warranty_expiry(
     if exp_warn:
         warnings.append(exp_warn)
 
-    # Determine effective base date
-    base_date = w_start or p_date
-    if not w_start and p_date:
+    # Determine effective base date only when warranty details exist
+    has_warranty_context = bool(w_start or (warranty_duration_months and warranty_duration_months > 0) or exp_date)
+    base_date = w_start or (p_date if has_warranty_context else None)
+    if not w_start and p_date and has_warranty_context:
         warnings.append("Warranty start date was not explicitly stated; anchored to verified purchase date.")
 
     # Calculate expiry if duration and base date are available
@@ -138,7 +139,7 @@ def evaluate_warranty_expiry(
 
     return {
         "purchase_date": p_date.isoformat() if p_date else None,
-        "warranty_start_date": w_start.isoformat() if w_start else (p_date.isoformat() if p_date else None),
+        "warranty_start_date": w_start.isoformat() if w_start else (p_date.isoformat() if (p_date and has_warranty_context) else None),
         "warranty_duration_months": warranty_duration_months,
         "explicit_expiry_date": exp_date.isoformat() if exp_date else None,
         "calculated_expiry_date": calculated_expiry.isoformat() if calculated_expiry else None,

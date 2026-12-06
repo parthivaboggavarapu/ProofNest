@@ -43,8 +43,9 @@ def test_oversized_image_downscaled_and_timed():
     draw = ImageDraw.Draw(img)
     draw.text((100, 100), "RECEIPT TOTAL $50.00", fill=(0, 0, 0))
 
+    from app.services.ocr_service import MAX_OCR_DIMENSION
     processed = ocr_service.preprocess_image(img)
-    assert max(processed.width, processed.height) <= 1800
+    assert max(processed.width, processed.height) <= MAX_OCR_DIMENSION
 
     buf = io.BytesIO()
     img.save(buf, format="PNG")

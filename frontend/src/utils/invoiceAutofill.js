@@ -47,6 +47,18 @@ function normalizeDateInput(value) {
   if (!value || typeof value !== 'string') return ''
   const trimmed = value.trim()
   if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed
+  const dmy = trimmed.match(/^(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{4})$/)
+  if (dmy) {
+    const [, p1, p2, yr] = dmy
+    const d = Number(p1)
+    const m = Number(p2)
+    if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+      return `${yr}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`
+    }
+    if (d >= 1 && d <= 12 && m >= 1 && m <= 31) {
+      return `${yr}-${String(d).padStart(2, '0')}-${String(m).padStart(2, '0')}`
+    }
+  }
   const parsed = new Date(trimmed)
   if (Number.isNaN(parsed.getTime())) return ''
   return parsed.toISOString().slice(0, 10)
@@ -108,9 +120,12 @@ export function mapExtractedFieldsToForm(extractionResult, currentForm) {
   }
 
   const data =
-    extractionResult.extracted_data && typeof extractionResult.extracted_data === 'object'
+    (extractionResult.extracted_data && typeof extractionResult.extracted_data === 'object'
       ? extractionResult.extracted_data
-      : {}
+      : null) ||
+    (extractionResult.extractedData && typeof extractionResult.extractedData === 'object'
+      ? extractionResult.extractedData
+      : {})
   const nextForm = baseForm
   const filledFields = []
 
@@ -191,12 +206,44 @@ export function mapExtractedFieldsToForm(extractionResult, currentForm) {
     }
   }
 
-  const hasReadableText =
-    Boolean(
-      extractionResult &&
-        typeof extractionResult.full_text === 'string' &&
-        extractionResult.full_text.trim()
-    ) || filledFields.length > 0
+  if (nextForm.model !== undefined && !nextForm.model && typeof data.model_number === 'string' && data.model_number.trim()) {
+    nextForm.model = data.model_number.trim()
+    filledFields.push('Model Number')
+  }
 
-  return { nextForm, filledFields, hasReadableText, multipleItemsCount }
+  if (nextForm.serialNumber !== undefined && !nextForm.serialNumber && typeof data.serial_number === 'string' && data.serial_number.trim()) {
+    nextForm.serialNumber = data.serial_number.trim()
+    filledFields.push('Serial Number')
+  }
+
+  const rawFullText =
+    typeof extractionResult.full_text === 'string'
+      ? extractionResult.full_text
+      : typeof extractionResult.extractedText === 'string'
+      ? extractionResult.extractedText
+      : ''
+
+  const hasReadableText =
+    Boolean(rawFullText.trim()) || filledFields.length > 0
+
+  const inferredFields = Array.isArray(extractionResult.inferred_fields)
+    ? extractionResult.inferred_fields
+    : Array.isArray(extractionResult.inferredFields)
+    ? extractionResult.inferredFields
+    : []
+
+  const uncertainFields = Array.isArray(extractionResult.uncertain_fields)
+    ? extractionResult.uncertain_fields
+    : Array.isArray(extractionResult.uncertainFields)
+    ? extractionResult.uncertainFields
+    : []
+
+  return {
+    nextForm,
+    filledFields,
+    hasReadableText,
+    multipleItemsCount,
+    inferredFields,
+    uncertainFields,
+  }
 }

@@ -9,6 +9,7 @@ class DocumentTypeEnum(str, Enum):
     INVOICE = "INVOICE"
     RECEIPT = "RECEIPT"
     WARRANTY_CARD = "WARRANTY_CARD"
+    REPAIR = "REPAIR"
     INSURANCE = "INSURANCE"
     BILL = "BILL"
     CERTIFICATE = "CERTIFICATE"

@@ -22,7 +22,16 @@ class ClassifierService:
         ],
         DocumentTypeEnum.WARRANTY_CARD: [
             r"\bwarranty\b", r"\bguarantee\b", r"\bwarranty card\b", r"\bcoverage period\b",
-            r"\bmanufacture warranty\b", r"\blimited warranty\b", r"\bwarranty period\b"
+            r"\bmanufacture[r]?\s+warranty\b", r"\blimited warranty\b", r"\bwarranty period\b",
+            r"\bwarranty\s+certificate\b", r"\bextended\s+warranty\b", r"\bservice\s+warranty\b",
+            r"\bwarranty\s+registration\b", r"\bcoverage\s+details\b", r"\bwarranty\s+terms\b"
+        ],
+        DocumentTypeEnum.REPAIR: [
+            r"\brepairs?\b", r"\bservice\s+(?:center|centre|invoice|receipt|report|order|ticket|request|manager)\b",
+            r"\btechnician\b", r"\bdiagnosis\b", r"\bwork\s+performed\b", r"\bparts\s+replaced\b",
+            r"\breplaces?\s+parts\b", r"\bspare\s+parts\b", r"\blabou?r\s+(?:charges?|cost|fee)\b",
+            r"\brepair\s+(?:cost|date|invoice|charges?|done)\b", r"\bjob\s+card\b",
+            r"\bmaintenance\b", r"\breported\s+(?:problem|issue)\b", r"\bcall\s+no\b"
         ],
         DocumentTypeEnum.INSURANCE: [
             r"\binsurance\b", r"\bpolicy\b", r"\bpolicy number\b", r"\bpolicyholder\b",
@@ -62,6 +71,13 @@ class ClassifierService:
         if top_score == 0:
             return DocumentTypeEnum.UNKNOWN, 0.2, True, "No characteristic keywords matched standard categories."
 
+        # Repair documents often contain "invoice" or "receipt" words alongside strong repair signals
+        if scores[DocumentTypeEnum.REPAIR] >= 2 and top_type in (DocumentTypeEnum.INVOICE, DocumentTypeEnum.RECEIPT):
+            if scores[DocumentTypeEnum.REPAIR] >= scores[top_type] or scores[DocumentTypeEnum.REPAIR] >= 3:
+                top_type = DocumentTypeEnum.REPAIR
+                top_score = scores[DocumentTypeEnum.REPAIR]
+                runner_up_score = scores[DocumentTypeEnum.INVOICE] + scores[DocumentTypeEnum.RECEIPT]
+
         # Check for conflicting signals (close scores)
         if top_score > 0 and (top_score - runner_up_score) <= 1 and runner_up_score > 0:
             confidence = min(0.65, round(top_score / (top_score + runner_up_score + 1), 2))
@@ -70,6 +86,17 @@ class ClassifierService:
         confidence = min(0.95, round(0.5 + (top_score * 0.1), 2))
         requires_review = confidence < 0.70
         return top_type, confidence, requires_review, f"Strong match for {top_type.value} indicators."
+
+    @staticmethod
+    def map_workflow_category(doc_type: DocumentTypeEnum) -> str:
+        """Maps detailed DocumentTypeEnum into the 4 user-facing workflow categories."""
+        if doc_type in (DocumentTypeEnum.INVOICE, DocumentTypeEnum.RECEIPT):
+            return "PURCHASE_INVOICE"
+        if doc_type == DocumentTypeEnum.WARRANTY_CARD:
+            return "WARRANTY_DOCUMENT"
+        if doc_type == DocumentTypeEnum.REPAIR:
+            return "REPAIR_DOCUMENT"
+        return "OTHER"
 
     def classify(self, text: str) -> Dict[str, Any]:
         """
@@ -137,6 +164,7 @@ class ClassifierService:
         return {
             "success": True,
             "document_type": doc_type,
+            "workflow_category": self.map_workflow_category(doc_type),
             "confidence": conf,
             "requires_review": req_rev,
             "reasons": reason,

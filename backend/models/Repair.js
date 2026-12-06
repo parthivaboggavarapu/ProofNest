@@ -34,6 +34,11 @@ const repairSchema = new mongoose.Schema(
       required: [true, "Product reference is required"],
       // Standalone index: true removed to avoid redundancy; covered by compound index prefix { product: 1, ... }
     },
+    document: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Document",
+      default: null,
+    },
     issue: {
       type: String,
       required: [true, "Repair issue is required"],

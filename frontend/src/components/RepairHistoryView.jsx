@@ -1,5 +1,7 @@
 import { useState } from 'react'
 import { Plus, Trash2, Wrench } from 'lucide-react'
+import DocumentOcrReviewPanel from './DocumentOcrReviewPanel'
+import { documentsApi } from '../api/client'
 
 const REPAIR_STATUSES = ['requested', 'approved', 'in_progress', 'completed', 'rejected']
 
@@ -49,6 +51,44 @@ function RepairHistoryView({
 
   return (
     <div className="mx-auto max-w-6xl space-y-6 p-5 md:p-8 pn-animate-in">
+      <DocumentOcrReviewPanel
+        products={products}
+        defaultDocType="repair"
+        title="Scan Repair Invoice or Service Receipt (OCR)"
+        subtitle="Upload a service receipt or technician report to extract cost, date, and issue. Review before saving."
+        confirmLabel="Confirm & Save Repair"
+        onConfirm={async ({ documentId, productId: pid, edited }) => {
+          const issueText = (edited.issue || '').trim()
+          if (!issueText) {
+            throw new Error('Please enter or confirm the reported repair issue before saving.')
+          }
+          const detailParts = [
+            edited.serviceCenter && `Service Centre: ${edited.serviceCenter}`,
+            edited.phoneNumber && `Phone: ${edited.phoneNumber}`,
+            edited.gstin && `GSTIN: ${edited.gstin}`,
+            (edited.receiptNumber || edited.serviceReference) &&
+              `Ref/Receipt: ${edited.receiptNumber || edited.serviceReference}`,
+            edited.brandProductModel && `Product/Model: ${edited.brandProductModel}`,
+            edited.diagnosis && `Diagnosis: ${edited.diagnosis}`,
+            edited.partsReplaced && `Parts: ${edited.partsReplaced}`,
+            edited.repairCharges && `Charges: ${edited.repairCharges}`,
+            (edited.repairWarrantyDuration || edited.repairWarrantyExpiry) &&
+              `Repair Warranty: ${edited.repairWarrantyDuration || edited.repairWarrantyExpiry}`,
+          ].filter(Boolean)
+          await onCreateRepair({
+            productId: pid,
+            documentId: documentId || undefined,
+            issue: issueText,
+            repairCost: edited.repairCost ? Number(edited.repairCost) : 0,
+            repairDate: edited.repairDate || undefined,
+            notes: detailParts.join(' · '),
+          })
+          if (documentId) {
+            await documentsApi.update(documentId, { productId: pid, type: 'repair' }).catch(() => {})
+          }
+        }}
+      />
+
       <div className="pn-card p-6">
         <span className="inline-block rounded-lg border border-[#171717] bg-[#B8FF3B] px-3 py-1 text-xs font-bold uppercase tracking-wider">
           Maintenance Log

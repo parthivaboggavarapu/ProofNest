@@ -209,6 +209,38 @@ function Dashboard({ user, onLogout }) {
     [rawProducts]
   )
 
+  const spendingAnalytics = useMemo(() => {
+    let totalPurchaseValue = 0
+    let pricedCount = 0
+    let mostExpensive = null
+    const byCategory = new Map()
+
+    rawProducts.forEach((p) => {
+      const price = typeof p.purchasePrice === 'number' && !Number.isNaN(p.purchasePrice) ? p.purchasePrice : null
+      if (price !== null) {
+        totalPurchaseValue += price
+        pricedCount += 1
+        if (!mostExpensive || price > mostExpensive.purchasePrice) {
+          mostExpensive = p
+        }
+        const cat = (p.category || 'Uncategorized').trim() || 'Uncategorized'
+        const prev = byCategory.get(cat) || { category: cat, total: 0, count: 0 }
+        byCategory.set(cat, { category: cat, total: prev.total + price, count: prev.count + 1 })
+      }
+    })
+
+    const totalRepairCost = repairs.reduce((sum, r) => sum + Number(r.repairCost || 0), 0)
+    const categoryBreakdown = [...byCategory.values()].sort((a, b) => b.total - a.total)
+
+    return {
+      totalPurchaseValue,
+      pricedCount,
+      mostExpensive,
+      totalRepairCost,
+      categoryBreakdown,
+    }
+  }, [rawProducts, repairs])
+
   const searchResults = useMemo(() => {
     const q = globalQuery.trim().toLowerCase()
     if (!q) return { products: [], documents: [] }
@@ -247,7 +279,8 @@ function Dashboard({ user, onLogout }) {
     const createdRes = await productsApi.create({
       name: newProduct.name,
       brand: newProduct.brand,
-      model: newProduct.productType || '',
+      model: newProduct.model || newProduct.productType || '',
+      serialNumber: newProduct.serialNumber || '',
       category: newProduct.category,
       purchaseDate: newProduct.purchaseDate || undefined,
       purchasePrice: newProduct.purchasePrice,
@@ -637,6 +670,7 @@ function Dashboard({ user, onLogout }) {
               onEditProduct={handleEditProduct}
               onDeleteProduct={handleDeleteProduct}
               onDeleteDocument={handleDeleteDocument}
+              onCreateRepair={handleCreateRepair}
               onOpenAiAssistant={() => setActivePage('AI Assistant')}
               autoOpenAdd={autoOpenAddProduct}
               onConsumeAutoOpenAdd={() => setAutoOpenAddProduct(false)}
@@ -651,6 +685,7 @@ function Dashboard({ user, onLogout }) {
               onToggleUnreadOnly={setUnreadOnly}
               onMarkRead={handleMarkRead}
               onMarkAllRead={handleMarkAllRead}
+              onUpdateProductWarranty={handleEditProduct}
               loading={loading}
             />
           ) : activePage === 'Documents' ? (
@@ -826,6 +861,71 @@ function Dashboard({ user, onLogout }) {
                   </div>
                   <ChevronRight className="h-4 w-4 shrink-0 text-[#666666]" />
                 </button>
+              </section>
+
+              {/* PORTFOLIO VALUE & SPENDING ANALYTICS */}
+              <section className="pn-card p-6">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 className="font-display text-lg font-bold text-[#171717]">
+                      Portfolio Value &amp; Spending Analytics
+                    </h3>
+                    <p className="text-xs text-[#666666]">
+                      Calculated from {spendingAnalytics.pricedCount} priced product
+                      {spendingAnalytics.pricedCount === 1 ? '' : 's'} and {repairs.length} repair record
+                      {repairs.length === 1 ? '' : 's'}.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-3">
+                    <div className="rounded-xl border border-[#171717] bg-[#EAFFA6] px-4 py-2">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-[#171717]/75">
+                        Total Portfolio Value
+                      </p>
+                      <p className="font-display text-lg font-bold text-[#171717]">
+                        INR {spendingAnalytics.totalPurchaseValue.toLocaleString()}
+                      </p>
+                    </div>
+                    <div className="rounded-xl border border-[#171717] bg-[#F7F7F2] px-4 py-2">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-[#666666]">
+                        Total Repair Spend
+                      </p>
+                      <p className="font-display text-lg font-bold text-[#171717]">
+                        INR {spendingAnalytics.totalRepairCost.toLocaleString()}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                {spendingAnalytics.categoryBreakdown.length > 0 && (
+                  <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                    {spendingAnalytics.categoryBreakdown.slice(0, 4).map((item) => {
+                      const pct =
+                        spendingAnalytics.totalPurchaseValue > 0
+                          ? Math.round((item.total / spendingAnalytics.totalPurchaseValue) * 100)
+                          : 0
+                      return (
+                        <div
+                          key={item.category}
+                          className="rounded-xl border border-[#E2E4DC] bg-[#FAFAF6] p-3.5"
+                        >
+                          <div className="flex items-center justify-between gap-2 text-xs font-bold text-[#171717]">
+                            <span className="truncate">{item.category}</span>
+                            <span>{pct}%</span>
+                          </div>
+                          <p className="mt-1 font-display text-base font-bold text-[#171717]">
+                            INR {item.total.toLocaleString()}
+                          </p>
+                          <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[#E2E4DC]">
+                            <div
+                              className="h-full rounded-full bg-[#171717]"
+                              style={{ width: `${Math.max(4, pct)}%` }}
+                            />
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                )}
               </section>
 
               {/* RECENT PRODUCTS & RECENT DOCUMENTS */}
