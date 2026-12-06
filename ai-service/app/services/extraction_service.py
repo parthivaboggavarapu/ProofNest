@@ -925,14 +925,188 @@ class ExtractionService:
 
         elif doc_type == DocumentTypeEnum.WARRANTY_CARD:
             dur_m = re.search(r"(\d+[\s\-]*(?:year|month|yr|mo)s?)", text, re.IGNORECASE)
+            provider_m = re.search(
+                r"\b(?:Manufacturer|Warranty\s*Provider|Provider|Issued\s*By)\s*[:\-]\s*([^\n\r]+)",
+                text,
+                re.IGNORECASE,
+            )
+            w_brand = provider_m.group(1).strip() if provider_m else first_line
+            reg_m = re.search(
+                r"\b(?:Warranty\s*(?:Registration|Reg\.?|Certificate)?\s*(?:No\.?|Number|#)|Registration\s*(?:No\.?|Number|#)|Certificate\s*(?:No\.?|Number|#))\s*[:\-]\s*([A-Za-z0-9\-/]{3,35})",
+                text,
+                re.IGNORECASE,
+            )
+            model_m = re.search(
+                r"\bModel(?:\s*(?:No\.?|Number|#))?\s*[:\-]\s*([A-Za-z0-9][A-Za-z0-9\-/_]{1,39})",
+                text,
+                re.IGNORECASE,
+            )
+            serial_m = re.search(
+                r"\b(?:Serial(?:\s*(?:No\.?|Number|#))?|S/N|IMEI)\s*[:\-]\s*([A-Za-z0-9][A-Za-z0-9\-/_]{2,39})",
+                text,
+                re.IGNORECASE,
+            )
+            w_start_m = re.search(
+                r"\b(?:warranty\s*start(?:\s*date)?|effective\s*(?:date|from)|valid\s*from|coverage\s*start)\s*[:\-]\s*([^\n\r]{6,30})",
+                text,
+                re.IGNORECASE,
+            )
+            w_exp_m = re.search(
+                r"\b(?:warranty\s*expir(?:y|ation)(?:\s*date)?|expiry\s*date|valid\s*(?:till|until)|expires\s*on|coverage\s*end)\s*[:\-]\s*([^\n\r]{6,30})",
+                text,
+                re.IGNORECASE,
+            )
+            cov_m = re.search(
+                r"\b(?:Coverage(?:\s*Details)?|Covered\s*Parts)\s*[:\-]\s*([^\n\r]+)",
+                text,
+                re.IGNORECASE,
+            )
+            terms_m = re.search(
+                r"\b(?:Terms(?:\s*(?:&|and)\s*Conditions)?|Warranty\s*Terms)\s*[:\-]\s*([^\n\r]+)",
+                text,
+                re.IGNORECASE,
+            )
+            ext_m = re.search(
+                r"([^\n\r]*\bextended\s+warranty\b[^\n\r]*)",
+                text,
+                re.IGNORECASE,
+            )
+            lowered_w = text.lower()
+            if re.search(r"\b(?:extended\s+warranty|protection\s+plan|care\+|care\s+pack)\b", lowered_w):
+                warranty_type = "extended"
+            elif re.search(r"\bservice\s+warranty\b", lowered_w):
+                warranty_type = "service"
+            elif re.search(r"\b(?:manufacturer\s+warranty|limited\s+warranty|warranty\s+card|warranty\s+certificate)\b", lowered_w):
+                warranty_type = "manufacturer"
+            else:
+                warranty_type = None
+
+            explicit_w_start = self._parse_tolerant_date(w_start_m.group(1).strip()) if w_start_m else None
+            # Only fall back to primary_date when no separate "Purchase Date" label owns primary_date
+            has_purchase_date_label = bool(re.search(r"\bpurchase\s*date\b", text, re.IGNORECASE))
+            if not explicit_w_start and not has_purchase_date_label and primary_date:
+                explicit_w_start = primary_date
+
+            explicit_w_exp = self._parse_tolerant_date(w_exp_m.group(1).strip()) if w_exp_m else (
+                date_candidates[1] if len(date_candidates) > 1 and not has_purchase_date_label else None
+            )
+
             extracted = {
-                "brand": first_line,
+                "brand": w_brand,
                 "product": warranty_product_cand,
+                "product_name": warranty_product_cand,
+                "model_number": model_m.group(1) if model_m else None,
+                "serial_number": serial_m.group(1) if serial_m else None,
+                "warranty_registration_number": reg_m.group(1) if reg_m else None,
+                "warranty_type": warranty_type,
                 "warranty_duration": dur_m.group(1) if dur_m else None,
-                "warranty_start_date": primary_date,
-                "warranty_expiry_date": date_candidates[1] if len(date_candidates) > 1 else None,
-                "coverage_details": None,
-                "warranty_terms": None
+                "warranty_start_date": explicit_w_start,
+                "warranty_expiry_date": explicit_w_exp,
+                "coverage_details": cov_m.group(1).strip() if cov_m else None,
+                "warranty_terms": terms_m.group(1).strip() if terms_m else None,
+                "extended_warranty_details": ext_m.group(1).strip() if ext_m else None,
+            }
+
+        elif doc_type == DocumentTypeEnum.REPAIR:
+            sc_m = re.search(
+                r"\b(?:Service\s*(?:Centre|Center)|Authorized\s*Service|Workshop)\s*[:\-]\s*([^\n\r]+)",
+                text,
+                re.IGNORECASE,
+            )
+            service_center = sc_m.group(1).strip() if sc_m else merchant
+            ref_m = re.search(
+                r"\b(?:Service\s*(?:Ref(?:erence)?|Order|Ticket)\s*(?:No\.?|#)?|Job\s*Card\s*(?:No\.?|#)?|Work\s*Order\s*(?:No\.?|#)?|Repair\s*(?:Invoice|Ref)\s*(?:No\.?|#)?)\s*[:\-]\s*([A-Za-z0-9\-/]{3,35})",
+                text,
+                re.IGNORECASE,
+            )
+            model_m = re.search(
+                r"\bModel(?:\s*(?:No\.?|Number|#))?\s*[:\-]\s*([A-Za-z0-9][A-Za-z0-9\-/_]{1,39})",
+                text,
+                re.IGNORECASE,
+            )
+            serial_m = re.search(
+                r"\b(?:Serial(?:\s*(?:No\.?|Number|#))?|S/N|IMEI)\s*[:\-]\s*([A-Za-z0-9][A-Za-z0-9\-/_]{2,39})",
+                text,
+                re.IGNORECASE,
+            )
+            # Never treat a "Purchase Date" line as repair_date
+            repair_date = None
+            for line in lines:
+                if re.search(r"\bpurchase\s*date\b", line, re.IGNORECASE):
+                    continue
+                if re.search(r"\b(?:repair\s*date|service\s*date|date\s*of\s*service|completion\s*date|date)\b", line, re.IGNORECASE):
+                    cand = self._parse_tolerant_date(line)
+                    if cand:
+                        repair_date = cand
+                        break
+
+            prob_m = re.search(
+                r"\b(?:Reported\s*(?:Problem|Issue)|Issue|Complaint|Symptom|Fault)\s*[:\-]\s*([^\n\r]+)",
+                text,
+                re.IGNORECASE,
+            )
+            diag_m = re.search(
+                r"\b(?:Diagnosis|Inspection|Findings)\s*[:\-]\s*([^\n\r]+)",
+                text,
+                re.IGNORECASE,
+            )
+            work_m = re.search(
+                r"\b(?:Work\s*Performed|Action\s*Taken|Service\s*Description|Repair\s*Details)\s*[:\-]\s*([^\n\r]+)",
+                text,
+                re.IGNORECASE,
+            )
+            parts_m = re.search(
+                r"\b(?:Parts\s*Replaced|Spare\s*Parts|Parts\s*Used)\s*[:\-]\s*([^\n\r]+)",
+                text,
+                re.IGNORECASE,
+            )
+            labour_m = re.search(
+                r"\b(?:Labou?r\s*(?:Charges?|Cost|Fee)|Service\s*Charge)\s*[:\-]?\s*(?:[$€£₹]|INR|USD|EUR|GBP|Rs\.?)?\s*(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)",
+                text,
+                re.IGNORECASE,
+            )
+            parts_cost_m = re.search(
+                r"\b(?:Parts\s*(?:Charges?|Cost)|Spare\s*Cost)\s*[:\-]?\s*(?:[$€£₹]|INR|USD|EUR|GBP|Rs\.?)?\s*(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)",
+                text,
+                re.IGNORECASE,
+            )
+            total_rep_m = re.search(
+                r"\b(?:Total\s*Repair\s*Cost|Total\s*Amount|Net\s*Payable|Grand\s*Total|Total)\s*[:\-]?\s*(?:[$€£₹]|INR|USD|EUR|GBP|Rs\.?)?\s*(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)",
+                text,
+                re.IGNORECASE,
+            )
+            labour_val = float(labour_m.group(1).replace(",", "")) if labour_m else None
+            parts_val = float(parts_cost_m.group(1).replace(",", "")) if parts_cost_m else None
+            total_val = float(total_rep_m.group(1).replace(",", "")) if total_rep_m else amount
+
+            rep_w_dur_m = re.search(
+                r"\b(?:Repair\s*Warranty|Service\s*Warranty)\s*[:\-]?\s*(\d+[\s\-]*(?:year|month|day|yr|mo)s?)",
+                text,
+                re.IGNORECASE,
+            )
+            rep_w_exp_m = re.search(
+                r"\b(?:Repair\s*Warranty\s*Expir(?:y|ation)|Warranty\s*Valid\s*(?:Till|Until))\s*[:\-]\s*([^\n\r]{6,30})",
+                text,
+                re.IGNORECASE,
+            )
+
+            extracted = {
+                "service_center": service_center,
+                "service_reference": ref_m.group(1) if ref_m else None,
+                "product_name": product_cand,
+                "model_number": model_m.group(1) if model_m else None,
+                "serial_number": serial_m.group(1) if serial_m else None,
+                "repair_date": repair_date,
+                "reported_problem": prob_m.group(1).strip() if prob_m else None,
+                "diagnosis": diag_m.group(1).strip() if diag_m else None,
+                "work_performed": work_m.group(1).strip() if work_m else None,
+                "parts_replaced": parts_m.group(1).strip() if parts_m else None,
+                "labour_charges": labour_val,
+                "parts_charges": parts_val,
+                "total_repair_cost": total_val,
+                "currency": currency,
+                "repair_warranty_duration": rep_w_dur_m.group(1) if rep_w_dur_m else None,
+                "repair_warranty_expiry": self._parse_tolerant_date(rep_w_exp_m.group(1).strip()) if rep_w_exp_m else None,
             }
 
         elif doc_type == DocumentTypeEnum.INSURANCE:
@@ -1273,11 +1447,14 @@ class ExtractionService:
 
         # Distinguish OCR confidence, structured extraction confidence, and overall confidence
         ocr_conf_val = round(float(ocr_confidence), 2) if ocr_confidence is not None else 1.0
-        core_keys = (
-            ("merchant", "product_name", "purchase_date", "purchase_amount", "invoice_number", "currency")
-            if doc_type == DocumentTypeEnum.INVOICE
-            else tuple(k for k in normalized_data.keys() if not k.startswith("_"))[:6]
-        )
+        if doc_type == DocumentTypeEnum.INVOICE:
+            core_keys = ("merchant", "product_name", "purchase_date", "purchase_amount", "invoice_number", "currency")
+        elif doc_type == DocumentTypeEnum.WARRANTY_CARD:
+            core_keys = ("brand", "product_name", "warranty_duration", "warranty_start_date", "warranty_expiry_date")
+        elif doc_type == DocumentTypeEnum.REPAIR:
+            core_keys = ("service_center", "repair_date", "reported_problem", "total_repair_cost", "currency")
+        else:
+            core_keys = tuple(k for k in normalized_data.keys() if not k.startswith("_"))[:6]
         populated_core = sum(1 for k in core_keys if normalized_data.get(k) not in (None, "", []))
         extraction_conf_val = round(populated_core / len(core_keys), 2) if core_keys else 0.0
 
@@ -1289,7 +1466,7 @@ class ExtractionService:
                 if val and (ocr_conf_val < 0.78 or ambiguous_code_re.search(str(val))):
                     uncertain_fields.append(code_f)
         if ocr_conf_val < 0.80:
-            for meta_f in ("purchase_date", "invoice_number"):
+            for meta_f in ("purchase_date", "invoice_number", "warranty_start_date", "warranty_expiry_date", "repair_date", "service_reference"):
                 if normalized_data.get(meta_f):
                     uncertain_fields.append(meta_f)
         if uncertain_fields or inferred_fields:
@@ -1313,6 +1490,7 @@ class ExtractionService:
         return {
             "success": True,
             "document_type": doc_type,
+            "workflow_category": classifier_service.map_workflow_category(doc_type),
             "confidence": confidence,
             "ocr_confidence": ocr_conf_val,
             "extraction_confidence": extraction_conf_val,

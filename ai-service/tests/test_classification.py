@@ -56,3 +56,31 @@ def test_classify_conflicting_signals():
     doc_type, conf, req_review, reason = classifier_service.classify_heuristics(text)
     assert req_review is True
     assert "Conflicting" in reason or conf < 0.75
+
+
+def test_classify_repair_document_and_workflow_mapping():
+    text = (
+        "Authorized Service Centre Repair Invoice\n"
+        "Job Card No: JC-2026-441\n"
+        "Reported Problem: Compressor noise\n"
+        "Diagnosis: Fan motor bearing worn\n"
+        "Parts Replaced: Condenser fan motor\n"
+        "Labour Charges: INR 800\n"
+        "Total Repair Cost: INR 2450\n"
+    )
+    res = classifier_service.classify(text)
+    assert res["document_type"] == DocumentTypeEnum.REPAIR
+    assert res["workflow_category"] == "REPAIR_DOCUMENT"
+    assert res["confidence"] >= 0.7
+
+
+def test_classify_extended_warranty_certificate_workflow():
+    text = (
+        "Extended Warranty Certificate\n"
+        "Manufacturer Warranty & Protection Plan\n"
+        "Warranty Registration No: WR-88912\n"
+        "Coverage Period: 24 Months\n"
+    )
+    res = classifier_service.classify(text)
+    assert res["document_type"] == DocumentTypeEnum.WARRANTY_CARD
+    assert res["workflow_category"] == "WARRANTY_DOCUMENT"

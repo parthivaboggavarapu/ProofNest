@@ -27,6 +27,7 @@ import {
   mapExtractedFieldsToForm,
 } from '../utils/invoiceAutofill'
 import { evaluateWarrantyStatus, toCalendarDateKey } from '../utils/warrantyDate'
+import DocumentOcrReviewPanel from '../components/DocumentOcrReviewPanel'
 
 const productRules = [
   {
@@ -157,6 +158,7 @@ function MyProducts({
   onEditProduct,
   onDeleteProduct,
   onDeleteDocument,
+  onCreateRepair,
   onOpenAiAssistant,
   autoOpenAdd = false,
   onConsumeAutoOpenAdd,
@@ -1035,6 +1037,43 @@ function MyProducts({
                   ))}
                 </div>
               )}
+            </div>
+
+            <div className="mt-5">
+              <DocumentOcrReviewPanel
+                defaultProductId={detailProduct._id}
+                defaultDocType="warranty"
+                title="Scan Warranty or Repair Document"
+                subtitle="Attach a warranty card or repair invoice to this product and confirm extracted fields."
+                confirmLabel="Confirm & Apply"
+                onConfirm={async ({ documentId, productId, docType, edited }) => {
+                  if (docType === 'repair' && onCreateRepair) {
+                    const issueText = (edited.issue || '').trim()
+                    if (!issueText) {
+                      throw new Error('Please enter or confirm the reported repair issue before saving.')
+                    }
+                    await onCreateRepair({
+                      productId,
+                      documentId: documentId || undefined,
+                      issue: issueText,
+                      repairCost: edited.repairCost ? Number(edited.repairCost) : 0,
+                      repairDate: edited.repairDate || undefined,
+                      notes: edited.serviceCenter ? `Service Centre: ${edited.serviceCenter}` : '',
+                    })
+                  } else {
+                    const updates = {}
+                    if (edited.warrantyExpiryDate) updates.warrantyExpiry = edited.warrantyExpiryDate
+                    if (edited.modelNumber) updates.model = edited.modelNumber
+                    if (edited.serialNumber) updates.serialNumber = edited.serialNumber
+                    if (Object.keys(updates).length > 0 && onEditProduct) {
+                      await onEditProduct(productId, updates)
+                    }
+                  }
+                  if (documentId) {
+                    await documentsApi.update(documentId, { productId, type: docType }).catch(() => {})
+                  }
+                }}
+              />
             </div>
 
             <div className="mt-6 flex flex-wrap justify-end gap-3 border-t border-[#ECEDE8] pt-4">

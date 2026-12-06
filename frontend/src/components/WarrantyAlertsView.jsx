@@ -10,6 +10,8 @@ import {
   ShieldOff,
 } from 'lucide-react'
 import { computeWarrantyOverview } from '../utils/warrantyDate'
+import DocumentOcrReviewPanel from './DocumentOcrReviewPanel'
+import { documentsApi } from '../api/client'
 
 function WarrantyAlertsView({
   notifications = [],
@@ -19,6 +21,7 @@ function WarrantyAlertsView({
   onToggleUnreadOnly,
   onMarkRead,
   onMarkAllRead,
+  onUpdateProductWarranty,
   loading,
 }) {
   const overview = computeWarrantyOverview(products)
@@ -181,6 +184,29 @@ function WarrantyAlertsView({
           </div>
         )}
       </div>
+
+      {/* WARRANTY DOCUMENT OCR */}
+      {onUpdateProductWarranty && (
+        <DocumentOcrReviewPanel
+          products={products}
+          defaultDocType="warranty"
+          title="Scan Warranty Card or Extended Warranty Document (OCR)"
+          subtitle="Upload a warranty card, certificate, or extended warranty receipt to verify dates before updating a product."
+          confirmLabel="Confirm & Update Warranty"
+          onConfirm={async ({ documentId, productId, edited }) => {
+            const updates = {}
+            if (edited.warrantyExpiryDate) updates.warrantyExpiry = edited.warrantyExpiryDate
+            if (edited.modelNumber) updates.model = edited.modelNumber
+            if (edited.serialNumber) updates.serialNumber = edited.serialNumber
+            if (Object.keys(updates).length > 0) {
+              await onUpdateProductWarranty(productId, updates)
+            }
+            if (documentId) {
+              await documentsApi.update(documentId, { productId, type: 'warranty' })
+            }
+          }}
+        />
+      )}
 
       {/* IN-APP REMINDER FEED */}
       <div className="pn-card p-6">

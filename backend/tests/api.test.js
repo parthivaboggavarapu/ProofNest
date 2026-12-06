@@ -990,4 +990,65 @@ test("Backend Product, Document/GridFS, Repair, and AI APIs", async (t) => {
     await UserAiCredential.deleteMany({ user: alice._id });
     await User.deleteMany({ _id: { $in: [alice._id, bob._id] } });
   });
+
+  await t.test("Repair creation from document enforces ownership and prevents duplicate repairs", async () => {
+    const alice = await User.create({
+      name: "Repair Dup Alice",
+      email: `rep_dup_alice_${Date.now()}@example.com`,
+      password: "Password#123456",
+    });
+    const bob = await User.create({
+      name: "Repair Dup Bob",
+      email: `rep_dup_bob_${Date.now()}@example.com`,
+      password: "Password#123456",
+    });
+    const aliceCookie = makeCookie(alice._id);
+    const bobCookie = makeCookie(bob._id);
+
+    const prod = await Product.create({
+      user: alice._id,
+      name: "Haier AC",
+      category: "Home Appliances",
+    });
+    const doc = await Document.create({
+      user: alice._id,
+      title: "Service Receipt",
+      type: "repair",
+      fileName: "service.pdf",
+    });
+
+    const bobAttempt = await request("POST", "/api/repairs", {
+      headers: { Cookie: bobCookie },
+      body: { productId: prod._id.toString(), documentId: doc._id.toString(), issue: "Bypass" },
+    });
+    assert.strictEqual(bobAttempt.status, 404);
+
+    const first = await request("POST", "/api/repairs", {
+      headers: { Cookie: aliceCookie },
+      body: {
+        productId: prod._id.toString(),
+        documentId: doc._id.toString(),
+        issue: "Gas refill",
+        repairCost: 1500,
+      },
+    });
+    assert.strictEqual(first.status, 201);
+
+    const dup = await request("POST", "/api/repairs", {
+      headers: { Cookie: aliceCookie },
+      body: {
+        productId: prod._id.toString(),
+        documentId: doc._id.toString(),
+        issue: "Gas refill",
+        repairCost: 1500,
+      },
+    });
+    assert.strictEqual(dup.status, 409);
+    assert.strictEqual(dup.body.error.code, "DUPLICATE_REPAIR");
+
+    await Repair.deleteMany({ user: alice._id });
+    await Document.deleteMany({ user: alice._id });
+    await Product.deleteMany({ user: alice._id });
+    await User.deleteMany({ _id: { $in: [alice._id, bob._id] } });
+  });
 });

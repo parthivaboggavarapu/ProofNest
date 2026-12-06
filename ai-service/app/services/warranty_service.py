@@ -148,6 +148,21 @@ class WarrantyService:
             normalized["issue_date"] = i_date.isoformat() if i_date else None
             normalized["expiry_date"] = ex_date.isoformat() if ex_date else None
 
+        # Repair specific date and cost normalization
+        elif doc_type == DocumentTypeEnum.REPAIR:
+            r_date, _, r_warn = parse_iso_or_natural_date(normalized.get("repair_date"))
+            if r_warn:
+                warnings.append(r_warn)
+            normalized["repair_date"] = r_date.isoformat() if r_date else None
+            if normalized.get("repair_warranty_expiry"):
+                rw_date, _, rw_warn = parse_iso_or_natural_date(normalized.get("repair_warranty_expiry"))
+                if rw_warn:
+                    warnings.append(rw_warn)
+                normalized["repair_warranty_expiry"] = rw_date.isoformat() if rw_date else None
+            for cost_key in ("labour_charges", "parts_charges", "total_repair_cost"):
+                if cost_key in normalized:
+                    normalized[cost_key] = self.extract_numeric_amount(normalized.get(cost_key))
+
         # Receipt specific date normalization
         elif doc_type == DocumentTypeEnum.RECEIPT:
             t_date, _, t_warn = parse_iso_or_natural_date(normalized.get("transaction_date"))

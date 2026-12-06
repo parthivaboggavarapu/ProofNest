@@ -1,5 +1,5 @@
 const mongoose = require("mongoose");
-const { Repair, Product } = require("../models");
+const { Repair, Product, Document } = require("../models");
 const AppError = require("../utils/AppError");
 
 const VALID_REPAIR_STATUSES = new Set([
@@ -24,6 +24,7 @@ const parsePagination = (query) => {
 const createRepairController = ({
   RepairModel = Repair,
   ProductModel = Product,
+  DocumentModel = Document,
 } = {}) => {
   const createRepair = async (req, res, next) => {
     try {
@@ -102,9 +103,50 @@ const createRepairController = ({
         }
       }
 
+      let linkedDocumentId = null;
+      const rawDocumentId = body.documentId || body.document;
+      if (rawDocumentId !== undefined && rawDocumentId !== null && rawDocumentId !== "") {
+        if (!mongoose.Types.ObjectId.isValid(rawDocumentId)) {
+          return next(
+            new AppError("Associated document not found", 404, "DOCUMENT_NOT_FOUND")
+          );
+        }
+        const doc = await DocumentModel.findOne({
+          _id: rawDocumentId,
+          user: userId,
+        });
+        if (!doc) {
+          return next(
+            new AppError("Associated document not found", 404, "DOCUMENT_NOT_FOUND")
+          );
+        }
+        const existingRepair = await RepairModel.findOne({
+          user: userId,
+          product: product._id,
+          document: doc._id,
+        })
+          .select("_id")
+          .lean();
+        if (existingRepair) {
+          return next(
+            new AppError(
+              "A repair record has already been created from this document for the selected product",
+              409,
+              "DUPLICATE_REPAIR"
+            )
+          );
+        }
+        linkedDocumentId = doc._id;
+        if (!doc.product) {
+          doc.product = product._id;
+          await doc.save();
+        }
+      }
+
       const repair = await RepairModel.create({
         user: userId,
         product: product._id,
+        document: linkedDocumentId,
         issue: body.issue.trim(),
         description: typeof body.description === "string" ? body.description.trim() : "",
         status,

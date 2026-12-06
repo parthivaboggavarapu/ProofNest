@@ -312,3 +312,91 @@ def test_varied_invoice_layouts_without_overfitting():
     assert ex["purchase_amount"] == 28990.0
     assert ex["invoice_number"] == "CRM-77412"
     assert ex["customer_name"] == "Ananya Sharma"
+
+
+def test_extended_warranty_certificate_extraction_without_openrouter():
+    text = (
+        "Extended Warranty Certificate\n"
+        "Manufacturer: Haier Appliances\n"
+        "Product: Haier Frost-Free Refrigerator\n"
+        "Model No: HRF-2984\n"
+        "Serial No: SN-HRF-9911\n"
+        "Warranty Registration No: EXT-2026-550\n"
+        "Purchase Date: 2026-01-10\n"
+        "Warranty Start Date: 2027-01-10\n"
+        "Warranty Duration: 24 Months\n"
+        "Coverage Details: Compressor and sealed system parts\n"
+        "Warranty Terms: Valid with original invoice only\n"
+    )
+    res = extraction_service.extract_document_entities(
+        DocumentTypeEnum.WARRANTY_CARD,
+        text,
+        user_api_key=None,
+    )
+    ex = res["extracted"]
+    assert ex["brand"] == "Haier Appliances"
+    assert ex["product_name"] == "Haier Frost-Free Refrigerator"
+    assert ex["model_number"] == "HRF-2984"
+    assert ex["serial_number"] == "SN-HRF-9911"
+    assert ex["warranty_registration_number"] == "EXT-2026-550"
+    assert ex["warranty_type"] == "extended"
+    assert ex["warranty_start_date"] == "2027-01-10"
+    assert "24" in ex["warranty_duration"]
+    assert "Compressor" in ex["coverage_details"]
+
+
+def test_warranty_card_does_not_assume_purchase_date_equals_warranty_start():
+    text = (
+        "Manufacturer Warranty Card\n"
+        "Product: Sony Bravia TV\n"
+        "Purchase Date: 2026-03-01\n"
+        "Warranty Duration: 12 Months\n"
+    )
+    res = extraction_service.extract_document_entities(
+        DocumentTypeEnum.WARRANTY_CARD,
+        text,
+        user_api_key=None,
+    )
+    assert res["extracted"]["warranty_start_date"] is None
+
+
+def test_repair_invoice_extraction_without_openrouter_and_no_purchase_date_confusion():
+    text = (
+        "CoolCare Authorized Service Centre\n"
+        "Service Ref: SRV-2026-901\n"
+        "Product: Haier Air Conditioner\n"
+        "Model No: HSU19NRS4-INV\n"
+        "Serial No: SN-AC-552211\n"
+        "Purchase Date: 2018-04-25\n"
+        "Repair Date: 2026-06-15\n"
+        "Reported Problem: Low cooling and water leakage\n"
+        "Diagnosis: Blocked drain pipe and low refrigerant\n"
+        "Work Performed: Drain flush and refrigerant top-up\n"
+        "Parts Replaced: Drain valve\n"
+        "Labour Charges: INR 900.00\n"
+        "Parts Charges: INR 600.00\n"
+        "Total Repair Cost: INR 1500.00\n"
+        "Repair Warranty: 90 Days\n"
+        "Warranty Valid Until: 2026-09-13\n"
+    )
+    res = extraction_service.extract_document_entities(
+        DocumentTypeEnum.REPAIR,
+        text,
+        user_api_key=None,
+    )
+    ex = res["extracted"]
+    assert ex["service_center"] == "CoolCare Authorized Service Centre"
+    assert ex["service_reference"] == "SRV-2026-901"
+    assert ex["model_number"] == "HSU19NRS4-INV"
+    assert ex["serial_number"] == "SN-AC-552211"
+    assert ex["repair_date"] == "2026-06-15"
+    assert ex["reported_problem"] == "Low cooling and water leakage"
+    assert ex["diagnosis"] == "Blocked drain pipe and low refrigerant"
+    assert ex["work_performed"] == "Drain flush and refrigerant top-up"
+    assert ex["parts_replaced"] == "Drain valve"
+    assert ex["labour_charges"] == 900.0
+    assert ex["parts_charges"] == 600.0
+    assert ex["total_repair_cost"] == 1500.0
+    assert ex["currency"] == "INR"
+    assert ex["repair_warranty_duration"] == "90 Days"
+    assert ex["repair_warranty_expiry"] == "2026-09-13"

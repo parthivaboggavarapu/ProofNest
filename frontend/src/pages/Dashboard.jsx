@@ -670,6 +670,7 @@ function Dashboard({ user, onLogout }) {
               onEditProduct={handleEditProduct}
               onDeleteProduct={handleDeleteProduct}
               onDeleteDocument={handleDeleteDocument}
+              onCreateRepair={handleCreateRepair}
               onOpenAiAssistant={() => setActivePage('AI Assistant')}
               autoOpenAdd={autoOpenAddProduct}
               onConsumeAutoOpenAdd={() => setAutoOpenAddProduct(false)}
@@ -684,6 +685,7 @@ function Dashboard({ user, onLogout }) {
               onToggleUnreadOnly={setUnreadOnly}
               onMarkRead={handleMarkRead}
               onMarkAllRead={handleMarkAllRead}
+              onUpdateProductWarranty={handleEditProduct}
               loading={loading}
             />
           ) : activePage === 'Documents' ? (
