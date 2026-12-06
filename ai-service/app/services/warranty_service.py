@@ -154,12 +154,17 @@ class WarrantyService:
             if r_warn:
                 warnings.append(r_warn)
             normalized["repair_date"] = r_date.isoformat() if r_date else None
+            if normalized.get("repair_warranty_start_date"):
+                rws_date, _, rws_warn = parse_iso_or_natural_date(normalized.get("repair_warranty_start_date"))
+                if rws_warn:
+                    warnings.append(rws_warn)
+                normalized["repair_warranty_start_date"] = rws_date.isoformat() if rws_date else None
             if normalized.get("repair_warranty_expiry"):
                 rw_date, _, rw_warn = parse_iso_or_natural_date(normalized.get("repair_warranty_expiry"))
                 if rw_warn:
                     warnings.append(rw_warn)
                 normalized["repair_warranty_expiry"] = rw_date.isoformat() if rw_date else None
-            for cost_key in ("labour_charges", "parts_charges", "total_repair_cost"):
+            for cost_key in ("labour_charges", "parts_charges", "additional_charges", "tax", "total_repair_cost"):
                 if cost_key in normalized:
                     normalized[cost_key] = self.extract_numeric_amount(normalized.get(cost_key))
 

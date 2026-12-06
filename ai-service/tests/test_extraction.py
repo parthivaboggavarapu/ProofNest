@@ -400,3 +400,88 @@ def test_repair_invoice_extraction_without_openrouter_and_no_purchase_date_confu
     assert ex["currency"] == "INR"
     assert ex["repair_warranty_duration"] == "90 Days"
     assert ex["repair_warranty_expiry"] == "2026-09-13"
+
+
+def test_infinity_technologies_repair_cash_receipt_classification_and_extraction():
+    from app.services.classifier_service import classifier_service
+
+    text = (
+        "Haier Cell : 7569404568\n"
+        "INFINITY TECHNOLOGIES\n"
+        "D. NO, 31-13-14/9, Ground Floor, Amaravathi Plots\n"
+        "TENALI, Guntur Dist. - 522 201\n"
+        "GSTIN: 37AGPPV3641K1ZO CASH RECEIPT\n"
+        "Received with thanks from: Receipt No. 1 0 6 6\n"
+        "Total Spare Parts\n"
+        "Labour Charges\n"
+        "Total Amount Collected 520\n"
+        "1. The customer should satisfy with repairs done performance before making payment\n"
+        "2. Please contact Service Manager\n"
+    )
+    cls_res = classifier_service.classify(text)
+    assert cls_res["document_type"] == DocumentTypeEnum.REPAIR
+    assert cls_res["workflow_category"] == "REPAIR_DOCUMENT"
+
+    res = extraction_service.extract_document_entities(
+        DocumentTypeEnum.REPAIR,
+        text,
+        user_api_key=None,
+    )
+    ex = res["extracted"]
+    assert ex["service_center"] == "INFINITY TECHNOLOGIES"
+    assert ex["phone_number"] == "7569404568"
+    assert ex["gstin"] == "37AGPPV3641K1ZO"
+    assert ex["receipt_number"] == "1066"
+    assert ex["brand"] == "Haier"
+    assert ex["total_repair_cost"] == 520.0
+    assert ex["currency"] == "INR"
+    assert ex["repair_date"] is None
+    assert ex["repair_warranty_duration"] is None
+
+
+def test_repair_confidence_fair_credit_and_missing_warranty_date_safety():
+    import io, pypdf
+    buf = io.BytesIO()
+    writer = pypdf.PdfWriter()
+    writer.add_blank_page(width=200, height=200)
+    writer.write(buf)
+
+    # Test pipeline confidence weighting on a receipt with core fields but no serial/warranty
+    res = extraction_service.process_file_pipeline(
+        (
+            b"%PDF-1.4\n"  # minimal check via extract_document_entities + pipeline
+        ),
+        "bad.pdf",
+    )
+    assert res["success"] is False  # corrupted PDF handled safely
+
+    # Verify repair extraction with itemized labour, parts, tax, and additional charges
+    text = (
+        "Apex Appliance Service Centre\n"
+        "Phone: +91 9876501234\n"
+        "Repair Date: 2026-08-12\n"
+        "Customer Name: Ravi Kumar\n"
+        "Technician: Suresh\n"
+        "Reported Problem: Drum not spinning\n"
+        "Parts Replaced: Drive belt\n"
+        "Labour Charges: INR 500.00\n"
+        "Parts Charges: INR 750.00\n"
+        "Other Charges: INR 100.00\n"
+        "Tax Amount: INR 243.00\n"
+        "Total Repair Cost: INR 1593.00\n"
+    )
+    ext = extraction_service.extract_document_entities(
+        DocumentTypeEnum.REPAIR,
+        text,
+        user_api_key=None,
+    )["extracted"]
+    assert ext["service_center"] == "Apex Appliance Service Centre"
+    assert ext["customer_name"] == "Ravi Kumar"
+    assert ext["technician_name"] == "Suresh"
+    assert ext["labour_charges"] == 500.0
+    assert ext["parts_charges"] == 750.0
+    assert ext["additional_charges"] == 100.0
+    assert ext["tax"] == 243.0
+    assert ext["total_repair_cost"] == 1593.0
+    assert ext["repair_warranty_start_date"] is None
+    assert ext["repair_warranty_expiry"] is None

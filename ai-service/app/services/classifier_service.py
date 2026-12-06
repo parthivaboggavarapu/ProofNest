@@ -27,10 +27,11 @@ class ClassifierService:
             r"\bwarranty\s+registration\b", r"\bcoverage\s+details\b", r"\bwarranty\s+terms\b"
         ],
         DocumentTypeEnum.REPAIR: [
-            r"\brepair\b", r"\bservice\s+(?:center|centre|invoice|receipt|report|order|ticket|request)\b",
+            r"\brepairs?\b", r"\bservice\s+(?:center|centre|invoice|receipt|report|order|ticket|request|manager)\b",
             r"\btechnician\b", r"\bdiagnosis\b", r"\bwork\s+performed\b", r"\bparts\s+replaced\b",
-            r"\blabou?r\s+(?:charges?|cost|fee)\b", r"\brepair\s+(?:cost|date|invoice|charges?)\b",
-            r"\bjob\s+card\b", r"\bmaintenance\b", r"\breported\s+(?:problem|issue)\b"
+            r"\breplaces?\s+parts\b", r"\bspare\s+parts\b", r"\blabou?r\s+(?:charges?|cost|fee)\b",
+            r"\brepair\s+(?:cost|date|invoice|charges?|done)\b", r"\bjob\s+card\b",
+            r"\bmaintenance\b", r"\breported\s+(?:problem|issue)\b", r"\bcall\s+no\b"
         ],
         DocumentTypeEnum.INSURANCE: [
             r"\binsurance\b", r"\bpolicy\b", r"\bpolicy number\b", r"\bpolicyholder\b",
@@ -72,10 +73,10 @@ class ClassifierService:
 
         # Repair documents often contain "invoice" or "receipt" words alongside strong repair signals
         if scores[DocumentTypeEnum.REPAIR] >= 2 and top_type in (DocumentTypeEnum.INVOICE, DocumentTypeEnum.RECEIPT):
-            if scores[DocumentTypeEnum.REPAIR] >= scores[top_type]:
+            if scores[DocumentTypeEnum.REPAIR] >= scores[top_type] or scores[DocumentTypeEnum.REPAIR] >= 3:
                 top_type = DocumentTypeEnum.REPAIR
                 top_score = scores[DocumentTypeEnum.REPAIR]
-                runner_up_score = scores[DocumentTypeEnum.INVOICE]
+                runner_up_score = scores[DocumentTypeEnum.INVOICE] + scores[DocumentTypeEnum.RECEIPT]
 
         # Check for conflicting signals (close scores)
         if top_score > 0 and (top_score - runner_up_score) <= 1 and runner_up_score > 0:

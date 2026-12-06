@@ -1014,18 +1014,46 @@ class ExtractionService:
                 re.IGNORECASE,
             )
             service_center = sc_m.group(1).strip() if sc_m else merchant
+            if service_center and re.match(r"^(?:haier|lg|samsung|sony|dell|hp)\s+(?:cell|phone)\b", service_center, re.IGNORECASE):
+                for l in lines[1:6]:
+                    if not re.search(r"\b(?:cell|phone|gstin|d\.?\s*no)\b", l, re.IGNORECASE) and len(l) >= 3:
+                        service_center = l
+                        break
+
+            addr_lines = [l for l in lines[:10] if self._ADDRESS_LIKE_RE.search(l)]
+            service_center_address = ", ".join(addr_lines[:2]) if addr_lines else None
+
+            phone_m = re.search(
+                r"\b(?:Cell|Phone|Tel|Mobile|Contact|Call\s*No)\s*[:\.\-]?\s*(\+?[0-9][0-9\s\-]{7,16})",
+                text,
+                re.IGNORECASE,
+            )
+            phone_number = re.sub(r"\s+", "", phone_m.group(1)).strip() if phone_m else None
+
+            gst_m = re.search(r"\bGSTIN\s*[:\.\-]?\s*([0-9A-Z]{15})\b", text, re.IGNORECASE)
+            gstin = gst_m.group(1).upper() if gst_m else None
+
             ref_m = re.search(
                 r"\b(?:Service\s*(?:Ref(?:erence)?|Order|Ticket)\s*(?:No\.?|#)?|Job\s*Card\s*(?:No\.?|#)?|Work\s*Order\s*(?:No\.?|#)?|Repair\s*(?:Invoice|Ref)\s*(?:No\.?|#)?)\s*[:\-]\s*([A-Za-z0-9\-/]{3,35})",
                 text,
                 re.IGNORECASE,
             )
+            rcpt_m = re.search(
+                r"\bReceipt\s*No\.?\s*[:\-]?\s*([0-9][0-9 \t]{1,10}[0-9])\b",
+                text,
+                re.IGNORECASE,
+            )
+            receipt_number = re.sub(r"\s+", "", rcpt_m.group(1)) if rcpt_m else None
+
+            brand_cand, _, _ = self._infer_brand_and_category(product_cand, text)
+
             model_m = re.search(
                 r"\bModel(?:\s*(?:No\.?|Number|#))?\s*[:\-]\s*([A-Za-z0-9][A-Za-z0-9\-/_]{1,39})",
                 text,
                 re.IGNORECASE,
             )
             serial_m = re.search(
-                r"\b(?:Serial(?:\s*(?:No\.?|Number|#))?|S/N|IMEI)\s*[:\-]\s*([A-Za-z0-9][A-Za-z0-9\-/_]{2,39})",
+                r"\b(?:Set\s*Serial\s*No\.?|Serial(?:\s*(?:No\.?|Number|#))?|S/N|IMEI)\s*[:\-]\s*([A-Za-z0-9][A-Za-z0-9\-/_]{2,39})",
                 text,
                 re.IGNORECASE,
             )
@@ -1039,6 +1067,19 @@ class ExtractionService:
                     if cand:
                         repair_date = cand
                         break
+
+            cust_m = re.search(
+                r"\b(?:Customer(?:\s*Name)?|Bill\s*To)\s*[:\-]\s*([A-Za-z][A-Za-z\.\s]{2,50})",
+                text,
+                re.IGNORECASE,
+            )
+            customer_name = cust_m.group(1).strip().splitlines()[0].strip() if cust_m else None
+
+            tech_m = re.search(
+                r"\b(?:Technician|Service\s*Engineer|Engineer|Attended\s*By)\s*[:\-]\s*([A-Za-z][A-Za-z\.\s]{2,40})",
+                text,
+                re.IGNORECASE,
+            )
 
             prob_m = re.search(
                 r"\b(?:Reported\s*(?:Problem|Issue)|Issue|Complaint|Symptom|Fault)\s*[:\-]\s*([^\n\r]+)",
@@ -1066,21 +1107,41 @@ class ExtractionService:
                 re.IGNORECASE,
             )
             parts_cost_m = re.search(
-                r"\b(?:Parts\s*(?:Charges?|Cost)|Spare\s*Cost)\s*[:\-]?\s*(?:[$€£₹]|INR|USD|EUR|GBP|Rs\.?)?\s*(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)",
+                r"\b(?:Parts\s*(?:Charges?|Cost)|Spare\s*Cost|Total\s*Spare\s*Parts)\s*[:\-]?\s*(?:[$€£₹]|INR|USD|EUR|GBP|Rs\.?)?\s*(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)",
+                text,
+                re.IGNORECASE,
+            )
+            add_cost_m = re.search(
+                r"\b(?:Additional\s*Charges?|Other\s*Charges?|Misc(?:ellaneous)?\s*Charges?)\s*[:\-]?\s*(?:[$€£₹]|INR|USD|EUR|GBP|Rs\.?)?\s*(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)",
+                text,
+                re.IGNORECASE,
+            )
+            tax_m = re.search(
+                r"\b(?:Total\s*Tax|Tax\s*Amount|GST\s*Amount|VAT)\s*[:\-]?\s*(?:[$€£₹]|INR|USD|EUR|GBP|Rs\.?)?\s*(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)",
                 text,
                 re.IGNORECASE,
             )
             total_rep_m = re.search(
-                r"\b(?:Total\s*Repair\s*Cost|Total\s*Amount|Net\s*Payable|Grand\s*Total|Total)\s*[:\-]?\s*(?:[$€£₹]|INR|USD|EUR|GBP|Rs\.?)?\s*(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)",
+                r"\b(?:Total\s*Repair\s*Cost|Total\s*Amount\s*Collected|Total\s*Amount|Net\s*Payable|Grand\s*Total|Total)\s*[:\-]?\s*(?:[$€£₹]|INR|USD|EUR|GBP|Rs\.?)?\s*(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)",
                 text,
                 re.IGNORECASE,
             )
             labour_val = float(labour_m.group(1).replace(",", "")) if labour_m else None
             parts_val = float(parts_cost_m.group(1).replace(",", "")) if parts_cost_m else None
+            add_val = float(add_cost_m.group(1).replace(",", "")) if add_cost_m else None
+            tax_val = float(tax_m.group(1).replace(",", "")) if tax_m else None
             total_val = float(total_rep_m.group(1).replace(",", "")) if total_rep_m else amount
+            if words_amt is not None and words_amt >= 100:
+                if total_val is None or total_val < 100:
+                    total_val = words_amt
 
             rep_w_dur_m = re.search(
                 r"\b(?:Repair\s*Warranty|Service\s*Warranty)\s*[:\-]?\s*(\d+[\s\-]*(?:year|month|day|yr|mo)s?)",
+                text,
+                re.IGNORECASE,
+            )
+            rep_w_start_m = re.search(
+                r"\b(?:Repair\s*Warranty\s*Start(?:\s*Date)?)\s*[:\-]\s*([^\n\r]{6,30})",
                 text,
                 re.IGNORECASE,
             )
@@ -1092,20 +1153,30 @@ class ExtractionService:
 
             extracted = {
                 "service_center": service_center,
+                "service_center_address": service_center_address,
+                "phone_number": phone_number,
+                "gstin": gstin,
                 "service_reference": ref_m.group(1) if ref_m else None,
+                "receipt_number": receipt_number,
+                "brand": brand_cand,
                 "product_name": product_cand,
                 "model_number": model_m.group(1) if model_m else None,
                 "serial_number": serial_m.group(1) if serial_m else None,
                 "repair_date": repair_date,
+                "customer_name": customer_name,
+                "technician_name": tech_m.group(1).strip().splitlines()[0].strip() if tech_m else None,
                 "reported_problem": prob_m.group(1).strip() if prob_m else None,
                 "diagnosis": diag_m.group(1).strip() if diag_m else None,
                 "work_performed": work_m.group(1).strip() if work_m else None,
                 "parts_replaced": parts_m.group(1).strip() if parts_m else None,
                 "labour_charges": labour_val,
                 "parts_charges": parts_val,
+                "additional_charges": add_val,
+                "tax": tax_val,
                 "total_repair_cost": total_val,
                 "currency": currency,
                 "repair_warranty_duration": rep_w_dur_m.group(1) if rep_w_dur_m else None,
+                "repair_warranty_start_date": self._parse_tolerant_date(rep_w_start_m.group(1).strip()) if rep_w_start_m else None,
                 "repair_warranty_expiry": self._parse_tolerant_date(rep_w_exp_m.group(1).strip()) if rep_w_exp_m else None,
             }
 
@@ -1445,18 +1516,30 @@ class ExtractionService:
             total_ms,
         )
 
-        # Distinguish OCR confidence, structured extraction confidence, and overall confidence
+        # Distinguish OCR confidence, structured extraction confidence, and overall confidence.
+        # Note: extraction_confidence measures field signal coverage (capped at 0.95 for heuristics),
+        # never factual correctness; missing optional fields do not destroy credit for recognized signals.
         ocr_conf_val = round(float(ocr_confidence), 2) if ocr_confidence is not None else 1.0
-        if doc_type == DocumentTypeEnum.INVOICE:
-            core_keys = ("merchant", "product_name", "purchase_date", "purchase_amount", "invoice_number", "currency")
-        elif doc_type == DocumentTypeEnum.WARRANTY_CARD:
-            core_keys = ("brand", "product_name", "warranty_duration", "warranty_start_date", "warranty_expiry_date")
-        elif doc_type == DocumentTypeEnum.REPAIR:
-            core_keys = ("service_center", "repair_date", "reported_problem", "total_repair_cost", "currency")
+        if doc_type == DocumentTypeEnum.REPAIR:
+            repair_signals = [
+                (0.15, bool(normalized_data.get("service_center"))),
+                (0.15, bool(normalized_data.get("phone_number") or normalized_data.get("gstin") or normalized_data.get("service_center_address"))),
+                (0.15, bool(normalized_data.get("receipt_number") or normalized_data.get("service_reference"))),
+                (0.15, bool(normalized_data.get("brand") or normalized_data.get("product_name") or normalized_data.get("model_number"))),
+                (0.15, bool(normalized_data.get("repair_date"))),
+                (0.10, bool(normalized_data.get("reported_problem") or normalized_data.get("work_performed") or normalized_data.get("diagnosis") or normalized_data.get("parts_replaced"))),
+                (0.15, normalized_data.get("total_repair_cost") is not None or normalized_data.get("labour_charges") is not None or normalized_data.get("parts_charges") is not None),
+            ]
+            extraction_conf_val = min(0.95, round(sum(w for w, ok in repair_signals if ok), 2))
         else:
-            core_keys = tuple(k for k in normalized_data.keys() if not k.startswith("_"))[:6]
-        populated_core = sum(1 for k in core_keys if normalized_data.get(k) not in (None, "", []))
-        extraction_conf_val = round(populated_core / len(core_keys), 2) if core_keys else 0.0
+            if doc_type == DocumentTypeEnum.INVOICE:
+                core_keys = ("merchant", "product_name", "purchase_date", "purchase_amount", "invoice_number", "currency")
+            elif doc_type == DocumentTypeEnum.WARRANTY_CARD:
+                core_keys = ("brand", "product_name", "warranty_duration", "warranty_start_date", "warranty_expiry_date")
+            else:
+                core_keys = tuple(k for k in normalized_data.keys() if not k.startswith("_"))[:6]
+            populated_core = sum(1 for k in core_keys if normalized_data.get(k) not in (None, "", []))
+            extraction_conf_val = min(0.95, round(populated_core / len(core_keys), 2)) if core_keys else 0.0
 
         uncertain_fields: List[str] = []
         ambiguous_code_re = re.compile(r"[Il1O0S5B8Z2]")
@@ -1466,17 +1549,19 @@ class ExtractionService:
                 if val and (ocr_conf_val < 0.78 or ambiguous_code_re.search(str(val))):
                     uncertain_fields.append(code_f)
         if ocr_conf_val < 0.80:
-            for meta_f in ("purchase_date", "invoice_number", "warranty_start_date", "warranty_expiry_date", "repair_date", "service_reference"):
-                if normalized_data.get(meta_f):
+            for meta_f in ("purchase_date", "invoice_number", "warranty_start_date", "warranty_expiry_date", "repair_date", "service_reference", "receipt_number", "total_repair_cost"):
+                if normalized_data.get(meta_f) is not None:
                     uncertain_fields.append(meta_f)
         if uncertain_fields or inferred_fields:
             requires_review = True
 
-        # Overall confidence must not conceal low OCR confidence
-        if ocr_conf_val < 0.75:
-            confidence = round(min(ocr_conf_val, extraction_conf_val), 2)
+        # Overall confidence blends OCR recognition and field extraction without concealing low OCR confidence
+        if ocr_conf_val < 0.70:
+            confidence = round(min(ocr_conf_val + 0.08, 0.45 * ocr_conf_val + 0.55 * extraction_conf_val), 2)
         else:
-            confidence = round((ocr_conf_val + extraction_conf_val) / 2.0, 2)
+            confidence = round(0.45 * ocr_conf_val + 0.55 * extraction_conf_val, 2)
+        if uncertain_fields and confidence > 0.90:
+            confidence = 0.90
         if not extracted_text or not extracted_text.strip():
             requires_review = True
             confidence = 0.0

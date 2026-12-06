@@ -64,10 +64,16 @@ function RepairHistoryView({
           }
           const detailParts = [
             edited.serviceCenter && `Service Centre: ${edited.serviceCenter}`,
-            edited.serviceReference && `Ref: ${edited.serviceReference}`,
+            edited.phoneNumber && `Phone: ${edited.phoneNumber}`,
+            edited.gstin && `GSTIN: ${edited.gstin}`,
+            (edited.receiptNumber || edited.serviceReference) &&
+              `Ref/Receipt: ${edited.receiptNumber || edited.serviceReference}`,
+            edited.brandProductModel && `Product/Model: ${edited.brandProductModel}`,
             edited.diagnosis && `Diagnosis: ${edited.diagnosis}`,
             edited.partsReplaced && `Parts: ${edited.partsReplaced}`,
-            edited.repairWarrantyExpiry && `Repair Warranty Until: ${edited.repairWarrantyExpiry}`,
+            edited.repairCharges && `Charges: ${edited.repairCharges}`,
+            (edited.repairWarrantyDuration || edited.repairWarrantyExpiry) &&
+              `Repair Warranty: ${edited.repairWarrantyDuration || edited.repairWarrantyExpiry}`,
           ].filter(Boolean)
           await onCreateRepair({
             productId: pid,

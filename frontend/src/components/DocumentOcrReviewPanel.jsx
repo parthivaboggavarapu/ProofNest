@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { AlertTriangle, CheckCircle2, Loader2, RotateCw, Upload } from 'lucide-react'
 import { aiApi, documentsApi } from '../api/client'
 import { IS_OCR_ENABLED } from '../utils/features'
+import { mapRepairOcrToForm, mapWarrantyOcrToForm } from '../utils/repairOcrAutofill'
 
 const WORKFLOW_TYPES = [
   { value: 'warranty', label: 'Warranty Document' },
@@ -40,33 +41,8 @@ function DocumentOcrReviewPanel({
 
   const activeProductId = defaultProductId || selectedProductId
 
-  const initEditableFields = (res, docType) => {
-    const ex = res?.extracted_data || {}
-    if (docType === 'repair') {
-      return {
-        issue: ex.reported_problem || ex.work_performed || '',
-        repairDate: ex.repair_date || '',
-        repairCost:
-          ex.total_repair_cost !== null && ex.total_repair_cost !== undefined
-            ? String(ex.total_repair_cost)
-            : '',
-        serviceCenter: ex.service_center || '',
-        serviceReference: ex.service_reference || '',
-        diagnosis: ex.diagnosis || '',
-        partsReplaced: ex.parts_replaced || '',
-        repairWarrantyExpiry: ex.repair_warranty_expiry || '',
-      }
-    }
-    return {
-      warrantyStartDate: ex.warranty_start_date || '',
-      warrantyExpiryDate: ex.calculated_expiry_date || ex.warranty_expiry_date || '',
-      warrantyDuration: ex.warranty_duration || '',
-      warrantyType: ex.warranty_type || '',
-      modelNumber: ex.model_number || '',
-      serialNumber: ex.serial_number || '',
-      coverageDetails: ex.coverage_details || '',
-    }
-  }
+  const initEditableFields = (res, docType) =>
+    docType === 'repair' ? mapRepairOcrToForm(res) : mapWarrantyOcrToForm(res)
 
   const runExtraction = async (docId) => {
     if (!IS_OCR_ENABLED) {
@@ -80,16 +56,25 @@ function DocumentOcrReviewPanel({
       const res = await aiApi.extractByDocumentId(docId)
       setOcrResult(res)
       const suggestedType = mapWorkflowToDocType(res?.workflow_category, selectedDocType)
-      if (!defaultDocType || res?.workflow_category) {
-        setSelectedDocType(suggestedType)
+      // Preserve explicit repair/warranty section context unless the user has no defaultDocType
+      // or the classifier strongly identifies warranty/repair
+      let effectiveType = selectedDocType
+      if (!defaultDocType) {
+        effectiveType = suggestedType
+      } else if (
+        !res?.requires_review &&
+        (suggestedType === 'repair' || suggestedType === 'warranty')
+      ) {
+        effectiveType = suggestedType
       }
-      setEdited(initEditableFields(res, suggestedType))
+      setSelectedDocType(effectiveType)
+      setEdited(initEditableFields(res, effectiveType))
       if (!res?.success || !(res?.full_text || '').trim()) {
         setStatus('failed')
         setMessage('No readable text could be extracted. You can retry or enter details manually.')
       } else if (res?.requires_review || (res?.uncertain_fields || []).length > 0) {
         setStatus('warning')
-        setMessage('Extraction completed. Please review and confirm uncertain or missing fields.')
+        setMessage('Extraction completed. Please review uncertain or missing fields before saving.')
       } else {
         setStatus('success')
         setMessage('Fields extracted. Review and confirm before saving.')
@@ -157,6 +142,16 @@ function DocumentOcrReviewPanel({
       setConfirming(false)
     }
   }
+
+  const missingRepairFields =
+    selectedDocType === 'repair'
+      ? [
+          !edited.serviceCenter && 'Service Centre',
+          !edited.repairDate && 'Repair Date',
+          !edited.issue && 'Repair Description',
+          !edited.repairCost && 'Total Cost',
+        ].filter(Boolean)
+      : []
 
   return (
     <div className="pn-card space-y-4 p-5">
@@ -286,42 +281,138 @@ function DocumentOcrReviewPanel({
                 </p>
               )}
 
+              {missingRepairFields.length > 0 && (
+                <p className="rounded-lg border border-[#E2E4DC] bg-white px-2.5 py-1 text-[11px] font-medium text-[#555555]">
+                  Missing or unreadable fields to complete: {missingRepairFields.join(', ')}
+                </p>
+              )}
+
               {showRaw && ocrResult.full_text && (
-                <pre className="max-h-32 overflow-y-auto whitespace-pre-wrap rounded-lg border border-[#171717] bg-white p-2 font-mono text-[11px]">
+                <pre className="max-h-36 overflow-y-auto whitespace-pre-wrap rounded-lg border border-[#171717] bg-white p-2 font-mono text-[11px]">
                   {ocrResult.full_text}
                 </pre>
               )}
 
               {selectedDocType === 'repair' ? (
-                <div className="grid gap-2 sm:grid-cols-2">
-                  <input
-                    value={edited.issue || ''}
-                    onChange={(e) => setEdited({ ...edited, issue: e.target.value })}
-                    placeholder="Reported problem / issue"
-                    className="rounded-lg border border-[#171717] bg-white px-2.5 py-1.5 text-xs"
-                  />
-                  <input
-                    type="date"
-                    value={edited.repairDate || ''}
-                    onChange={(e) => setEdited({ ...edited, repairDate: e.target.value })}
-                    aria-label="Repair Date"
-                    className="rounded-lg border border-[#171717] bg-white px-2.5 py-1.5 text-xs"
-                  />
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={edited.repairCost || ''}
-                    onChange={(e) => setEdited({ ...edited, repairCost: e.target.value })}
-                    placeholder="Total repair cost"
-                    className="rounded-lg border border-[#171717] bg-white px-2.5 py-1.5 text-xs"
-                  />
-                  <input
-                    value={edited.serviceCenter || ''}
-                    onChange={(e) => setEdited({ ...edited, serviceCenter: e.target.value })}
-                    placeholder="Service centre"
-                    className="rounded-lg border border-[#171717] bg-white px-2.5 py-1.5 text-xs"
-                  />
+                <div className="grid gap-2.5 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-0.5 block text-[10px] font-bold uppercase text-[#666666]">
+                      Service Centre
+                    </label>
+                    <input
+                      value={edited.serviceCenter || ''}
+                      onChange={(e) => setEdited({ ...edited, serviceCenter: e.target.value })}
+                      placeholder="Service centre name"
+                      className="w-full rounded-lg border border-[#171717] bg-white px-2.5 py-1.5 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-0.5 block text-[10px] font-bold uppercase text-[#666666]">
+                      Contact Number
+                    </label>
+                    <input
+                      value={edited.phoneNumber || ''}
+                      onChange={(e) => setEdited({ ...edited, phoneNumber: e.target.value })}
+                      placeholder="Phone number"
+                      className="w-full rounded-lg border border-[#171717] bg-white px-2.5 py-1.5 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-0.5 block text-[10px] font-bold uppercase text-[#666666]">
+                      Product &amp; Model
+                    </label>
+                    <input
+                      value={edited.brandProductModel || ''}
+                      onChange={(e) => setEdited({ ...edited, brandProductModel: e.target.value })}
+                      placeholder="Brand, product, or model"
+                      className="w-full rounded-lg border border-[#171717] bg-white px-2.5 py-1.5 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-0.5 block text-[10px] font-bold uppercase text-[#666666]">
+                      Receipt / Ref No.
+                    </label>
+                    <input
+                      value={edited.receiptNumber || edited.serviceReference || ''}
+                      onChange={(e) =>
+                        setEdited({ ...edited, receiptNumber: e.target.value })
+                      }
+                      placeholder="Receipt or job card number"
+                      className="w-full rounded-lg border border-[#171717] bg-white px-2.5 py-1.5 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-0.5 block text-[10px] font-bold uppercase text-[#666666]">
+                      Repair Date
+                    </label>
+                    <input
+                      type="date"
+                      value={edited.repairDate || ''}
+                      onChange={(e) => setEdited({ ...edited, repairDate: e.target.value })}
+                      aria-label="Repair Date"
+                      className="w-full rounded-lg border border-[#171717] bg-white px-2.5 py-1.5 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-0.5 block text-[10px] font-bold uppercase text-[#666666]">
+                      Total Cost ({edited.currency || 'INR'})
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={edited.repairCost || ''}
+                      onChange={(e) => setEdited({ ...edited, repairCost: e.target.value })}
+                      placeholder="Total repair cost"
+                      className="w-full rounded-lg border border-[#171717] bg-white px-2.5 py-1.5 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-0.5 block text-[10px] font-bold uppercase text-[#666666]">
+                      Repair Description / Issue
+                    </label>
+                    <input
+                      value={edited.issue || ''}
+                      onChange={(e) => setEdited({ ...edited, issue: e.target.value })}
+                      placeholder="Reported problem or work performed"
+                      className="w-full rounded-lg border border-[#171717] bg-white px-2.5 py-1.5 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-0.5 block text-[10px] font-bold uppercase text-[#666666]">
+                      Parts Replaced
+                    </label>
+                    <input
+                      value={edited.partsReplaced || ''}
+                      onChange={(e) => setEdited({ ...edited, partsReplaced: e.target.value })}
+                      placeholder="Spare parts replaced"
+                      className="w-full rounded-lg border border-[#171717] bg-white px-2.5 py-1.5 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-0.5 block text-[10px] font-bold uppercase text-[#666666]">
+                      Repair Charges Breakdown
+                    </label>
+                    <input
+                      value={edited.repairCharges || ''}
+                      onChange={(e) => setEdited({ ...edited, repairCharges: e.target.value })}
+                      placeholder="Labour / parts charges"
+                      className="w-full rounded-lg border border-[#171717] bg-white px-2.5 py-1.5 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-0.5 block text-[10px] font-bold uppercase text-[#666666]">
+                      Repair Warranty
+                    </label>
+                    <input
+                      value={edited.repairWarrantyDuration || edited.repairWarrantyExpiry || ''}
+                      onChange={(e) =>
+                        setEdited({ ...edited, repairWarrantyDuration: e.target.value })
+                      }
+                      placeholder="If stated on receipt"
+                      className="w-full rounded-lg border border-[#171717] bg-white px-2.5 py-1.5 text-xs"
+                    />
+                  </div>
                 </div>
               ) : (
                 <div className="grid gap-2 sm:grid-cols-2">
