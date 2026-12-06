@@ -11,7 +11,7 @@ export class ApiError extends Error {
   }
 }
 
-async function request(path, { method = 'GET', body = null, headers = {} } = {}) {
+async function request(path, { method = 'GET', body = null, headers = {}, timeoutMs = null } = {}) {
   const isFormData = typeof FormData !== 'undefined' && body instanceof FormData;
   const reqHeaders = { ...headers };
 
@@ -21,12 +21,30 @@ async function request(path, { method = 'GET', body = null, headers = {} } = {})
     payload = JSON.stringify(body);
   }
 
-  const response = await fetch(`${API_BASE_URL}${path}`, {
-    method,
-    credentials: 'include',
-    headers: reqHeaders,
-    body: payload,
-  });
+  const controller = typeof AbortController !== 'undefined' && timeoutMs ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+
+  let response;
+  try {
+    response = await fetch(`${API_BASE_URL}${path}`, {
+      method,
+      credentials: 'include',
+      headers: reqHeaders,
+      body: payload,
+      ...(controller ? { signal: controller.signal } : {}),
+    });
+  } catch (err) {
+    if (err && err.name === 'AbortError') {
+      throw new ApiError(
+        'Request timed out — the AI service may be waking up. Please retry or enter details manually.',
+        504,
+        'REQUEST_TIMEOUT'
+      );
+    }
+    throw err;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 
   const text = await response.text();
   let json;
@@ -110,9 +128,9 @@ export const notificationsApi = {
 };
 
 export const aiApi = {
-  extract: (formData) => request('/api/ai/extract', { method: 'POST', body: formData }),
+  extract: (formData) => request('/api/ai/extract', { method: 'POST', body: formData, timeoutMs: 110000 }),
   extractByDocumentId: (documentId) =>
-    request('/api/ai/extract', { method: 'POST', body: { documentId } }),
+    request('/api/ai/extract', { method: 'POST', body: { documentId }, timeoutMs: 110000 }),
   chat: (data) => request('/api/ai/chat', { method: 'POST', body: data }),
   getOpenRouterStatus: () => request('/api/ai/credentials/openrouter'),
   saveOpenRouterKey: (apiKey) =>

@@ -81,7 +81,24 @@ function DocumentOcrReviewPanel({
       }
     } catch (err) {
       setStatus('failed')
-      setMessage(err.message || 'OCR extraction failed.')
+      const isTimeout =
+        err?.code === 'AI_SERVICE_TIMEOUT' ||
+        err?.code === 'REQUEST_TIMEOUT' ||
+        err?.status === 504
+      const isUnavailable =
+        err?.code === 'AI_SERVICE_UNAVAILABLE' ||
+        err?.status === 503
+      if (isTimeout) {
+        setMessage(
+          'Processing timed out — the AI service may be waking up. Your uploaded document is preserved; click Retry or enter details manually.'
+        )
+      } else if (isUnavailable) {
+        setMessage(
+          'AI service is temporarily unavailable. Your uploaded document is preserved; click Retry or enter details manually.'
+        )
+      } else {
+        setMessage(err.message || 'OCR extraction failed.')
+      }
     }
   }
 

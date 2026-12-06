@@ -48,6 +48,9 @@ class OpenRouterService:
         max_tokens: int = 1200,
         response_format: Optional[Dict[str, str]] = None,
         api_key: Optional[str] = None,
+        timeout_seconds: Optional[float] = None,
+        max_retries: Optional[int] = None,
+        allow_fallback: bool = True,
     ) -> Dict[str, Any]:
         """
         Calls OpenRouter chat completions with controlled exponential retry logic
@@ -62,8 +65,11 @@ class OpenRouterService:
 
         headers = self._get_headers(api_key)
         models_to_try = [self.model]
-        if self.model != "openrouter/auto":
+        if allow_fallback and self.model != "openrouter/auto":
             models_to_try.append("openrouter/auto")
+
+        effective_timeout = timeout_seconds if timeout_seconds is not None else self.timeout
+        effective_retries = max_retries if max_retries is not None else self.max_retries
 
         last_error = ""
         for model_name in models_to_try:
@@ -77,9 +83,9 @@ class OpenRouterService:
                 payload["response_format"] = response_format
 
             backoff_delay = 1.0
-            for attempt in range(1, self.max_retries + 1):
+            for attempt in range(1, effective_retries + 1):
                 try:
-                    with httpx.Client(timeout=self.timeout) as client:
+                    with httpx.Client(timeout=effective_timeout) as client:
                         response = client.post(
                             f"{self.base_url}/chat/completions",
                             headers=headers,
