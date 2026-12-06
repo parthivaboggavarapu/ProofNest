@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import {
   Download,
   Eye,
@@ -6,6 +6,7 @@ import {
   FileText,
   Package,
   Plus,
+  Search,
   Trash2,
   Upload,
   X,
@@ -27,8 +28,27 @@ function DocumentsView({
   const [error, setError] = useState('')
   const [confirmDeleteId, setConfirmDeleteId] = useState(null)
   const [previewDoc, setPreviewDoc] = useState(null)
+  const [docSearch, setDocSearch] = useState('')
+  const [typeFilter, setTypeFilter] = useState('all')
 
-  const productMap = new Map(products.map((p) => [p._id, p]))
+  const productMap = useMemo(() => new Map(products.map((p) => [p._id, p])), [products])
+
+  const filteredDocuments = useMemo(() => {
+    const q = docSearch.trim().toLowerCase()
+    return documents.filter((doc) => {
+      const linked =
+        doc.product && typeof doc.product === 'object'
+          ? doc.product
+          : productMap.get(doc.product)
+      const matchesType = typeFilter === 'all' || (doc.type || 'other').toLowerCase() === typeFilter
+      const matchesSearch =
+        !q ||
+        (doc.title || '').toLowerCase().includes(q) ||
+        (doc.fileName || '').toLowerCase().includes(q) ||
+        (linked?.name || '').toLowerCase().includes(q)
+      return matchesType && matchesSearch
+    })
+  }, [documents, docSearch, typeFilter, productMap])
 
   const handleUpload = async (e) => {
     e.preventDefault()
@@ -190,21 +210,55 @@ function DocumentsView({
         </form>
       </div>
 
+      {documents.length > 0 && (
+        <div className="pn-card flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="relative w-full sm:max-w-xs">
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#666666]" />
+            <input
+              type="text"
+              value={docSearch}
+              onChange={(e) => setDocSearch(e.target.value)}
+              placeholder="Search documents or product..."
+              aria-label="Search documents"
+              className="w-full rounded-xl border-2 border-[#171717] bg-[#F7F7F2] py-2 pl-9 pr-3 text-xs outline-none focus:bg-white focus:ring-2 focus:ring-[#B8FF3B]"
+            />
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {['all', 'invoice', 'receipt', 'warranty', 'repair', 'manual', 'other'].map((t) => (
+              <button
+                key={t}
+                type="button"
+                onClick={() => setTypeFilter(t)}
+                className={`rounded-xl border-2 border-[#171717] px-3 py-1.5 text-xs font-bold capitalize ${
+                  typeFilter === t ? 'bg-[#B8FF3B]' : 'bg-white hover:bg-[#ECEDE8]'
+                }`}
+              >
+                {t}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       {loading ? (
         <div className="pn-card p-6 text-sm font-medium text-[#666666]">
           Loading stored documents...
         </div>
-      ) : documents.length === 0 ? (
+      ) : filteredDocuments.length === 0 ? (
         <div className="pn-card-muted p-10 text-center">
           <FileText className="mx-auto h-10 w-10 text-[#171717]" />
-          <h3 className="mt-3 font-display text-lg font-bold">No documents uploaded yet</h3>
+          <h3 className="mt-3 font-display text-lg font-bold">
+            {documents.length === 0 ? 'No documents uploaded yet' : 'No matching documents'}
+          </h3>
           <p className="mt-1 text-sm text-[#666666]">
-            Upload an invoice or warranty PDF above, or attach one while adding a product.
+            {documents.length === 0
+              ? 'Upload an invoice or warranty PDF above, or attach one while adding a product.'
+              : 'Try clearing your search or selecting a different document type.'}
           </p>
         </div>
       ) : (
         <div className="grid gap-4 md:grid-cols-2">
-          {documents.map((doc) => {
+          {filteredDocuments.map((doc) => {
             const linkedProduct =
               doc.product && typeof doc.product === 'object'
                 ? doc.product
