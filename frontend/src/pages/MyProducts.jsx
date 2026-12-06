@@ -1273,6 +1273,15 @@ function MyProducts({
                         </p>
                       )}
 
+                      {!ocrPreview.extractedData?.warranty_details &&
+                        !ocrPreview.extractedData?.warranty_duration &&
+                        !ocrPreview.extractedData?.warranty_expiry_date &&
+                        !ocrPreview.extractedData?.calculated_expiry_date && (
+                          <p className="rounded-lg border border-[#E2E4DC] bg-white px-2.5 py-1 text-[11px] font-medium text-[#555555]">
+                            No warranty duration or expiry date was found on this document. Select a warranty duration below if applicable.
+                          </p>
+                        )}
+
                       {(() => {
                         const effectiveCat =
                           formData.category === 'Other'

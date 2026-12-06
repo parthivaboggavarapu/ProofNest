@@ -89,3 +89,16 @@ def test_evaluate_warranty_explicit_expiry_takes_precedence():
     assert res["calculated_expiry_date"] == "2025-01-01"
     assert res["final_expiry_date"] == "2026-06-30"
     assert any("Discrepancy detected" in w for w in res["warnings"])
+
+
+def test_evaluate_warranty_no_warranty_info_leaves_start_date_none():
+    res = evaluate_warranty_expiry(
+        purchase_date_str="2018-04-25",
+        warranty_start_str=None,
+        warranty_duration_months=None,
+        explicit_expiry_str=None,
+    )
+    assert res["purchase_date"] == "2018-04-25"
+    assert res["warranty_start_date"] is None
+    assert res["calculated_expiry_date"] is None
+    assert res["final_expiry_date"] is None

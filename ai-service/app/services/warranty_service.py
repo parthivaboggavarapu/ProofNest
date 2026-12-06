@@ -87,7 +87,6 @@ class WarrantyService:
         # Warranty evaluation for Invoices and Warranty Cards
         if doc_type in (DocumentTypeEnum.INVOICE, DocumentTypeEnum.WARRANTY_CARD):
             p_date = normalized.get("purchase_date")
-            w_start = normalized.get("warranty_start_date") or p_date
             explicit_exp = normalized.get("warranty_expiry_date") or normalized.get("calculated_expiry_date")
 
             # Extract duration in months
@@ -98,6 +97,11 @@ class WarrantyService:
                 duration_months = self.extract_warranty_months_from_text(normalized.get("warranty_details"))
 
             normalized["warranty_duration_months"] = duration_months
+
+            # Never assume purchase_date == warranty_start_date when no warranty info is present
+            w_start = normalized.get("warranty_start_date")
+            if not w_start and (duration_months or explicit_exp):
+                w_start = normalized.get("warranty_start_date")
 
             eval_res = evaluate_warranty_expiry(
                 purchase_date_str=p_date,

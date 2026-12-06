@@ -11,7 +11,7 @@ from app.config import settings
 
 logger = logging.getLogger("proofnest-ocr-service")
 
-MAX_OCR_DIMENSION = 2400
+MAX_OCR_DIMENSION = 3200
 MIN_UPSCALE_DIMENSION = 1400
 
 
@@ -39,7 +39,7 @@ class OcrService:
         image: Image.Image,
         upscale: bool = True,
         contrast: float = 1.0,
-        sharpen: bool = True,
+        sharpen: bool = False,
         max_dimension: int = MAX_OCR_DIMENSION,
     ) -> Image.Image:
         """
@@ -79,15 +79,24 @@ class OcrService:
 
     @staticmethod
     def _reconstruct_text_and_confidence(data: Dict[str, List[Any]]) -> Tuple[str, Optional[float]]:
-        """Reconstructs line-ordered text and average word confidence from a single image_to_data call."""
+        """
+        Reconstructs reading-order lines and average word confidence from a single image_to_data call.
+        Groups words by visual Y-coordinate bands when bounding boxes are available so multi-column
+        invoice key-value pairs (e.g. 'Date : 25/04/2018') stay on the same line.
+        """
         texts = data.get("text") or []
         confs = data.get("conf") or []
         blocks = data.get("block_num") or []
         pars = data.get("par_num") or []
         lines = data.get("line_num") or []
+        tops = data.get("top") or []
+        lefts = data.get("left") or []
+        heights = data.get("height") or []
 
-        line_buckets: Dict[Tuple[int, int, int], List[str]] = {}
         conf_values: List[int] = []
+        positioned_words: List[Tuple[int, int, int, str]] = []
+        line_buckets: Dict[Tuple[int, int, int], List[str]] = {}
+        has_boxes = len(tops) == len(texts) and len(lefts) == len(texts) and len(texts) > 0
 
         for idx, word in enumerate(texts):
             word_str = str(word or "").strip()
@@ -101,14 +110,43 @@ class OcrService:
             if not word_str:
                 continue
 
-            key = (
-                int(blocks[idx]) if idx < len(blocks) else 0,
-                int(pars[idx]) if idx < len(pars) else 0,
-                int(lines[idx]) if idx < len(lines) else 0,
-            )
-            line_buckets.setdefault(key, []).append(word_str)
+            if has_boxes:
+                top_val = int(tops[idx])
+                left_val = int(lefts[idx])
+                h_val = int(heights[idx]) if idx < len(heights) else 20
+                positioned_words.append((top_val, left_val, max(h_val, 10), word_str))
+            else:
+                key = (
+                    int(blocks[idx]) if idx < len(blocks) else 0,
+                    int(pars[idx]) if idx < len(pars) else 0,
+                    int(lines[idx]) if idx < len(lines) else 0,
+                )
+                line_buckets.setdefault(key, []).append(word_str)
 
-        reconstructed_lines = [" ".join(words) for words in line_buckets.values() if words]
+        if has_boxes and positioned_words:
+            positioned_words.sort(key=lambda item: (item[0], item[1]))
+            visual_rows: List[List[Tuple[int, int, int, str]]] = []
+            for item in positioned_words:
+                top_val, _, h_val, _ = item
+                placed = False
+                if visual_rows:
+                    ref_top = visual_rows[-1][0][0]
+                    ref_h = visual_rows[-1][0][2]
+                    tol = max(12, int(max(h_val, ref_h) * 0.6))
+                    if abs(top_val - ref_top) <= tol:
+                        visual_rows[-1].append(item)
+                        placed = True
+                if not placed:
+                    visual_rows.append([item])
+
+            reconstructed_lines = [
+                " ".join(w[3] for w in sorted(row, key=lambda x: x[1]))
+                for row in visual_rows
+                if row
+            ]
+        else:
+            reconstructed_lines = [" ".join(words) for words in line_buckets.values() if words]
+
         full_text = "\n".join(reconstructed_lines).strip()
         confidence = (
             round(sum(conf_values) / (len(conf_values) * 100.0), 2)
@@ -189,7 +227,7 @@ class OcrService:
                     )
 
                 prep_start = time.perf_counter()
-                processed_img = self.preprocess_image(img, upscale=True, contrast=1.45, sharpen=True)
+                processed_img = self.preprocess_image(img, upscale=True, contrast=1.0, sharpen=False)
                 preprocess_ms = round((time.perf_counter() - prep_start) * 1000, 1)
 
             tess_start = time.perf_counter()

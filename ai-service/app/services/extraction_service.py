@@ -99,12 +99,13 @@ class ExtractionService:
 
     @staticmethod
     def _is_valid_date_candidate(date_str: str) -> bool:
-        """Filters out street address numbers like '31-13-14' that cannot be calendar dates."""
+        """Filters out street/door numbers like '31-13-14' or '7-3.23/3' that lack a 4-digit year."""
         nums = [int(p) for p in re.findall(r"\d+", date_str)]
         if len(nums) >= 3:
-            # At least one number must be a valid month (1 <= m <= 12)
+            has_four_digit_year = any(1990 <= n <= 2100 for n in (nums[0], nums[2]))
+            if not has_four_digit_year:
+                return False
             has_month = any(1 <= n <= 12 for n in nums[:2]) or any(1 <= n <= 12 for n in nums[1:3])
-            # At least one must be a valid day (1 <= d <= 31)
             has_day = any(1 <= n <= 31 for n in nums)
             return has_month and has_day
         return False
@@ -410,14 +411,18 @@ class ExtractionService:
     def _parse_words_amount(text: str) -> Optional[float]:
         """Parses English number-word currency phrases like 'Thirty Seven Thousand Five Hundred'."""
         units = {
-            "zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5,
-            "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11,
+            "zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "fiv": 5,
+            "six": 6, "seven": 7, "sevan": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11,
             "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15,
             "sixteen": 16, "seventeen": 17, "eighteen": 18, "nineteen": 19,
             "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50,
             "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90,
         }
-        scales = {"hundred": 100, "thousand": 1000, "lakh": 100000, "lakhs": 100000, "million": 1000000}
+        scales = {
+            "hundred": 100, "hundrad": 100,
+            "thousand": 1000, "thousend": 1000,
+            "lakh": 100000, "lakhs": 100000, "million": 1000000,
+        }
         for line in text.splitlines():
             if not re.search(r"\b(?:amount|total|rupees|words|only)\b", line, re.IGNORECASE):
                 continue
@@ -431,10 +436,10 @@ class ExtractionService:
                 if tok in units:
                     current += units[tok]
                     matched_any = True
-                elif tok == "hundred" and current > 0:
+                elif tok in ("hundred", "hundrad") and current > 0:
                     current *= 100
                     matched_any = True
-                elif tok in ("thousand", "lakh", "lakhs", "million") and current > 0:
+                elif tok in ("thousand", "thousend", "lakh", "lakhs", "million") and current > 0:
                     total += current * scales[tok]
                     current = 0
                     matched_any = True
@@ -518,17 +523,24 @@ class ExtractionService:
                     model_tok = m_row.group(2).strip()
                     tail = m_row.group(3) or ""
                     if (
-                        not result.get("product_name")
+                        (not result.get("product_name") or len(prod) > len(result["product_name"]) or any(b.lower() in prod.lower() for b in cls._KNOWN_BRANDS))
                         and len(prod) >= 4
                         and re.search(r"[A-Za-z]{3,}", prod)
                         and not re.search(r"[«»~`]", prod)
                         and not cls._ADDRESS_LIKE_RE.search(prod)
                         and not cls._RECEIPT_EXCLUDE_RE.search(prod)
                     ):
-                        result["product_name"] = prod
-                    if not result.get("model_number") and len(model_tok) >= 4:
+                        if not result.get("product_name") or (
+                            any(b.lower() in prod.lower() for b in cls._KNOWN_BRANDS)
+                            and not any(b.lower() in result["product_name"].lower() for b in cls._KNOWN_BRANDS)
+                        ):
+                            result["product_name"] = prod
+                    if len(model_tok) >= 4 and (
+                        not result.get("model_number")
+                        or (len(model_tok) > len(result["model_number"]) and model_tok[:6] == result["model_number"][:6])
+                    ):
                         result["model_number"] = model_tok
-                    qm = re.search(r"\b(\d{1,3})\b", tail)
+                    qm = re.search(r"(?<!,)\b(\d{1,3})\b(?![,\.]\d)", tail)
                     if qm and not result.get("quantity"):
                         result["quantity"] = int(qm.group(1))
                     prices = re.findall(r"\b(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+\.\d{2})\b", tail)
@@ -540,6 +552,40 @@ class ExtractionService:
             tot_q = re.search(r"\bTotal\s*[:\-]?\s*(\d{1,3})\b", text, re.IGNORECASE)
             if tot_q:
                 result["quantity"] = int(tot_q.group(1))
+        has_known_brand_in_prod = bool(
+            result.get("product_name")
+            and any(b.lower() in result["product_name"].lower() for b in cls._KNOWN_BRANDS)
+        )
+        if not result.get("product_name") or not has_known_brand_in_prod:
+            # Unheaded row fallback: "<Product Words> <ModelCodeWithDigits>"
+            skip_line_re = re.compile(
+                r"\b(?:invoice|gstin?|tin|date|salesm[ae]n|total|amount|signature|phone|ph\s*:|mode|dispatch|customer|bill\s*to)\b",
+                re.IGNORECASE,
+            )
+            for line in lines:
+                if skip_line_re.search(line) or cls._ADDRESS_LIKE_RE.search(line) or len(line) > 90:
+                    continue
+                row_clean = re.sub(r"\s+(?:Ma|eey|ee|oo)\s*$", "", line.replace("|", " ").strip())
+                m_unheaded = re.match(
+                    r"^([A-Za-z][A-Za-z0-9\s\-&/]{3,50}?)\s+([A-Z0-9]{2,}[A-Z0-9\-/]*\d[A-Z0-9\-/]*)(?:\s+(.*))?$",
+                    row_clean,
+                )
+                if m_unheaded:
+                    cand_prod = m_unheaded.group(1).strip(" -:\t|_")
+                    cand_model = m_unheaded.group(2).strip()
+                    if (
+                        len(cand_prod) >= 4
+                        and len(cand_model) >= 5
+                        and re.search(r"[A-Za-z]{3,}", cand_prod)
+                        and not cls._RECEIPT_EXCLUDE_RE.search(cand_prod)
+                    ):
+                        result["product_name"] = cand_prod
+                        if not result.get("model_number") or (
+                            len(cand_model) > len(result["model_number"])
+                            and cand_model[:6] == result["model_number"][:6]
+                        ):
+                            result["model_number"] = cand_model
+                        break
         return result
 
     @classmethod
@@ -751,11 +797,7 @@ class ExtractionService:
                 effective_product, text
             )
             effective_amount = table_info.get("net_value") or amount or table_info.get("unit_price")
-            if words_amt is not None and (
-                effective_amount is None
-                or effective_amount < 100
-                or abs(effective_amount - words_amt) / words_amt <= 0.02
-            ):
+            if words_amt is not None and words_amt >= 100:
                 effective_amount = words_amt
 
             inv_num_m = re.search(
@@ -785,7 +827,7 @@ class ExtractionService:
                 re.IGNORECASE,
             )
             salesman_m = re.search(
-                r"\bSale[sa]m[ea]n(?:\(s\))?[ \t]*[:\-\+;]+[ \t]*([A-Za-z][A-Za-z\. \t]{1,40})",
+                r"\bSale[sa]m[ea]n(?:\(s\))?[ \t]*(?:[:\-\+;]+[ \t]*|[ \t]+)([A-Za-z][A-Za-z\. \t]{1,40})",
                 text,
                 re.IGNORECASE,
             )
@@ -1240,15 +1282,24 @@ class ExtractionService:
         extraction_conf_val = round(populated_core / len(core_keys), 2) if core_keys else 0.0
 
         uncertain_fields: List[str] = []
-        if ocr_conf_val < 0.78:
-            for uf in ("model_number", "serial_number", "purchase_date", "invoice_number"):
-                if normalized_data.get(uf):
-                    uncertain_fields.append(uf)
+        ambiguous_code_re = re.compile(r"[Il1O0S5B8Z2]")
+        if ocr_conf_val < 0.85:
+            for code_f in ("model_number", "serial_number"):
+                val = normalized_data.get(code_f)
+                if val and (ocr_conf_val < 0.78 or ambiguous_code_re.search(str(val))):
+                    uncertain_fields.append(code_f)
+        if ocr_conf_val < 0.80:
+            for meta_f in ("purchase_date", "invoice_number"):
+                if normalized_data.get(meta_f):
+                    uncertain_fields.append(meta_f)
         if uncertain_fields or inferred_fields:
             requires_review = True
 
-        # Overall confidence calculation (never artificially inflated)
-        confidence = round((ocr_conf_val + extraction_conf_val) / 2.0, 2)
+        # Overall confidence must not conceal low OCR confidence
+        if ocr_conf_val < 0.75:
+            confidence = round(min(ocr_conf_val, extraction_conf_val), 2)
+        else:
+            confidence = round((ocr_conf_val + extraction_conf_val) / 2.0, 2)
         if not extracted_text or not extracted_text.strip():
             requires_review = True
             confidence = 0.0
