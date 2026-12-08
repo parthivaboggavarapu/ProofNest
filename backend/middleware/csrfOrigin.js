@@ -6,8 +6,13 @@ const FETCH_METADATA_HEADERS = [
   "sec-fetch-mode",
   "sec-fetch-dest",
 ];
+const CAPACITOR_NATIVE_ORIGINS = new Set([
+  "https://localhost",
+  "http://localhost",
+  "capacitor://localhost",
+]);
 
-const isTrustedOrigin = (origin, trustedOrigin) => {
+const isTrustedOrigin = (origin, trustedOrigin, additionalOrigins = []) => {
   if (
     typeof origin !== "string" ||
     origin.trim() === "" ||
@@ -20,14 +25,27 @@ const isTrustedOrigin = (origin, trustedOrigin) => {
   try {
     const parsedOrigin = new URL(origin);
     const validProtocol =
-      parsedOrigin.protocol === "http:" || parsedOrigin.protocol === "https:";
+      parsedOrigin.protocol === "http:" ||
+      parsedOrigin.protocol === "https:" ||
+      parsedOrigin.protocol === "capacitor:";
     const isOriginOnly =
       parsedOrigin.username === "" &&
       parsedOrigin.password === "" &&
       (parsedOrigin.pathname === "/" || parsedOrigin.pathname === "") &&
       parsedOrigin.search === "" &&
       parsedOrigin.hash === "";
-    return validProtocol && isOriginOnly && parsedOrigin.origin === trustedOrigin;
+    if (!validProtocol || !isOriginOnly) {
+      return false;
+    }
+
+    const normalizedOrigin = `${parsedOrigin.protocol}//${parsedOrigin.host}`;
+    if (normalizedOrigin === trustedOrigin) {
+      return true;
+    }
+    if (CAPACITOR_NATIVE_ORIGINS.has(normalizedOrigin)) {
+      return true;
+    }
+    return Array.isArray(additionalOrigins) && additionalOrigins.includes(normalizedOrigin);
   } catch {
     return false;
   }
@@ -63,7 +81,8 @@ const hasSessionCookie = (req, sessionCookieName) => {
 
 const createCsrfOriginGuard = (
   trustedOrigin,
-  sessionCookieName = "proofnest.sid"
+  sessionCookieName = "proofnest.sid",
+  additionalOrigins = []
 ) => (req, res, next) => {
   if (!STATE_CHANGING_METHODS.has(req.method)) {
     return next();
@@ -71,7 +90,7 @@ const createCsrfOriginGuard = (
 
   const origin = req.get("origin");
   if (origin !== undefined) {
-    if (isTrustedOrigin(origin, trustedOrigin)) {
+    if (isTrustedOrigin(origin, trustedOrigin, additionalOrigins)) {
       return next();
     }
     return next(

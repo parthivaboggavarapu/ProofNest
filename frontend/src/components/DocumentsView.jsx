@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react'
 import { documentsApi } from '../api/client'
+import { isCapacitorNative, openDocumentDownload } from '../utils/platform'
 
 function DocumentsView({
   documents = [],
@@ -313,6 +314,12 @@ function DocumentsView({
                       href={documentsApi.downloadUrl(doc._id)}
                       target="_blank"
                       rel="noreferrer"
+                      onClick={(e) => {
+                        if (isCapacitorNative()) {
+                          e.preventDefault()
+                          openDocumentDownload(doc._id, doc.title || doc.fileName).catch(() => {})
+                        }
+                      }}
                       className="pn-btn-outline inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs"
                     >
                       <Download className="h-3.5 w-3.5" />
@@ -432,6 +439,12 @@ function DocumentsView({
                 href={documentsApi.downloadUrl(previewDoc._id)}
                 target="_blank"
                 rel="noreferrer"
+                onClick={(e) => {
+                  if (isCapacitorNative()) {
+                    e.preventDefault()
+                    openDocumentDownload(previewDoc._id, previewDoc.title || previewDoc.fileName).catch(() => {})
+                  }
+                }}
                 className="pn-btn-lime inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs"
               >
                 <Download className="h-3.5 w-3.5" />

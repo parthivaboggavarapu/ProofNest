@@ -16,15 +16,19 @@ import { authApi } from './api/client'
 import Login from './pages/Login'
 import Signup from './pages/Signup'
 import Dashboard from './pages/Dashboard'
+import OfflineBanner from './components/OfflineBanner'
 import { HeroVaultIllustration, ProofNestLogo } from './components/ProofNestLogo'
+import { useNetworkStatus } from './hooks/useNetworkStatus'
+import { initNativeShell, isCapacitorNative } from './utils/platform'
 
 function App() {
   const [menuOpen, setMenuOpen] = useState(false)
   const [user, setUser] = useState(null)
   const [authChecked, setAuthChecked] = useState(false)
+  const { isOnline } = useNetworkStatus()
 
   const [currentPage, setCurrentPage] = useState(
-    () => localStorage.getItem('proofnest_currentPage') || 'home'
+    () => localStorage.getItem('proofnest_currentPage') || (isCapacitorNative() ? 'login' : 'home')
   )
 
   const handleNavigate = (page) => {
@@ -35,6 +39,44 @@ function App() {
   }
 
   useEffect(() => {
+    const cleanup = initNativeShell({
+      onBackPress: () => {
+        if (menuOpen) {
+          setMenuOpen(false)
+          return true
+        }
+        if (currentPage === 'signup') {
+          handleNavigate('login')
+          return true
+        }
+        if (currentPage === 'login' && !isCapacitorNative()) {
+          handleNavigate('home')
+          return true
+        }
+        return false
+      },
+      onDeepLink: (url) => {
+        const lower = String(url || '').toLowerCase()
+        if (lower.includes('products')) {
+          localStorage.setItem('proofnest_activeTab', 'My Products')
+        } else if (lower.includes('vault') || lower.includes('documents')) {
+          localStorage.setItem('proofnest_activeTab', 'Documents')
+        } else if (lower.includes('repairs')) {
+          localStorage.setItem('proofnest_activeTab', 'Repair History')
+        } else if (lower.includes('alerts') || lower.includes('warranty')) {
+          localStorage.setItem('proofnest_activeTab', 'Warranty Alerts')
+        } else if (lower.includes('assistant')) {
+          localStorage.setItem('proofnest_activeTab', 'AI Assistant')
+        }
+        if (user) {
+          handleNavigate('dashboard')
+        }
+      },
+    })
+    return cleanup
+  }, [currentPage, menuOpen, user])
+
+  useEffect(() => {
     let cancelled = false
     authApi
       .me()
@@ -42,6 +84,9 @@ function App() {
         if (cancelled) return
         if (data && data.user) {
           setUser(data.user)
+          if (isCapacitorNative() && currentPage === 'login') {
+            handleNavigate('dashboard')
+          }
         } else {
           setUser(null)
           if (currentPage === 'dashboard') {
@@ -81,11 +126,21 @@ function App() {
   }
 
   if (currentPage === 'login') {
-    return <Login onNavigate={handleNavigate} onAuthSuccess={handleAuthSuccess} />
+    return (
+      <>
+        <OfflineBanner isOnline={isOnline} />
+        <Login onNavigate={handleNavigate} onAuthSuccess={handleAuthSuccess} />
+      </>
+    )
   }
 
   if (currentPage === 'signup') {
-    return <Signup onNavigate={handleNavigate} onAuthSuccess={handleAuthSuccess} />
+    return (
+      <>
+        <OfflineBanner isOnline={isOnline} />
+        <Signup onNavigate={handleNavigate} onAuthSuccess={handleAuthSuccess} />
+      </>
+    )
   }
 
   if (currentPage === 'dashboard') {
@@ -99,15 +154,26 @@ function App() {
       )
     }
     if (!user) {
-      return <Login onNavigate={handleNavigate} onAuthSuccess={handleAuthSuccess} />
+      return (
+        <>
+          <OfflineBanner isOnline={isOnline} />
+          <Login onNavigate={handleNavigate} onAuthSuccess={handleAuthSuccess} />
+        </>
+      )
     }
-    return <Dashboard user={user} onLogout={handleLogout} />
+    return (
+      <>
+        <OfflineBanner isOnline={isOnline} />
+        <Dashboard user={user} onLogout={handleLogout} isOnline={isOnline} />
+      </>
+    )
   }
 
   const primaryCtaAction = () => handleNavigate(user ? 'dashboard' : 'signup')
 
   return (
     <div className="min-h-screen bg-[#F7F7F2] text-[#171717]">
+      <OfflineBanner isOnline={isOnline} />
       {/* NAVBAR */}
       <header className="sticky top-0 z-40 border-b-2 border-[#171717] bg-[#F7F7F2]/95 backdrop-blur-sm">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-5 py-4 md:px-8">

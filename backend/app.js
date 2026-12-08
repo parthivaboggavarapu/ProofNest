@@ -50,7 +50,12 @@ const createApp = (config = loadEnv(), dependencies = {}) => {
       origin: (requestOrigin, callback) => {
         callback(
           null,
-          !requestOrigin || isTrustedOrigin(requestOrigin, config.FRONTEND_URL)
+          !requestOrigin ||
+            isTrustedOrigin(
+              requestOrigin,
+              config.FRONTEND_URL,
+              config.ADDITIONAL_TRUSTED_ORIGINS
+            )
         );
       },
       credentials: true,
@@ -58,7 +63,13 @@ const createApp = (config = loadEnv(), dependencies = {}) => {
     })
   );
 
-  app.use(createCsrfOriginGuard(config.FRONTEND_URL, SESSION_COOKIE_NAME));
+  app.use(
+    createCsrfOriginGuard(
+      config.FRONTEND_URL,
+      SESSION_COOKIE_NAME,
+      config.ADDITIONAL_TRUSTED_ORIGINS
+    )
+  );
   app.use(morgan(config.NODE_ENV === "production" ? "combined" : "dev"));
   app.use(express.json({ limit: "2mb" }));
   app.use(express.urlencoded({ extended: true, limit: "2mb" }));

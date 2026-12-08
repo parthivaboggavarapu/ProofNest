@@ -49,6 +49,7 @@ import {
   evaluateWarrantyStatus,
   toCalendarDateKey,
 } from '../utils/warrantyDate'
+import { isCapacitorNative, openDocumentDownload } from '../utils/platform'
 
 function computeWarrantyExpiry(purchaseDate, warrantyDuration) {
   if (!purchaseDate || !warrantyDuration || warrantyDuration === 'No') {
@@ -128,7 +129,14 @@ const PAGE_SUBTITLES = {
 function Dashboard({ user, onLogout }) {
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
-  const [activePage, setActivePage] = useState('Dashboard')
+  const [activePage, setActivePage] = useState(() => {
+    const seeded = localStorage.getItem('proofnest_activeTab')
+    if (seeded) {
+      localStorage.removeItem('proofnest_activeTab')
+      return seeded
+    }
+    return 'Dashboard'
+  })
   const [autoOpenAddProduct, setAutoOpenAddProduct] = useState(false)
   const [productSearchSeed, setProductSearchSeed] = useState('')
   const [globalQuery, setGlobalQuery] = useState('')
@@ -1074,6 +1082,12 @@ function Dashboard({ user, onLogout }) {
                               href={documentsApi.downloadUrl(doc._id)}
                               target="_blank"
                               rel="noreferrer"
+                              onClick={(e) => {
+                                if (isCapacitorNative()) {
+                                  e.preventDefault()
+                                  openDocumentDownload(doc._id, doc.title || doc.fileName).catch(() => {})
+                                }
+                              }}
                               className="shrink-0 rounded-lg border border-[#E2E4DC] bg-white p-2 text-[#171717] transition hover:border-[#171717] hover:bg-[#C8FF3B]"
                               aria-label={`Download ${doc.title || doc.fileName}`}
                               title="View / Download"
@@ -1089,8 +1103,40 @@ function Dashboard({ user, onLogout }) {
               </section>
             </div>
           )}
+          <div className="h-20 md:hidden" aria-hidden="true" />
         </main>
       </div>
+
+      {/* MOBILE / ANDROID BOTTOM NAVIGATION */}
+      <nav
+        aria-label="Mobile navigation"
+        className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-around border-t-2 border-[#171717] bg-[#111111] px-1 py-1.5 text-white md:hidden"
+        style={{ paddingBottom: 'max(0.375rem, env(safe-area-inset-bottom))' }}
+      >
+        {[
+          { name: 'Dashboard', label: 'Home', icon: LayoutGrid },
+          { name: 'My Products', label: 'Products', icon: Package },
+          { name: 'Documents', label: 'Vault', icon: FileText },
+          { name: 'Repair History', label: 'Repairs', icon: Wrench },
+          { name: 'AI Assistant', label: 'AI', icon: Sparkles },
+        ].map((item) => {
+          const Icon = item.icon
+          const active = activePage === item.name
+          return (
+            <button
+              key={item.name}
+              type="button"
+              onClick={() => setActivePage(item.name)}
+              className={`flex min-h-[44px] min-w-[56px] flex-col items-center justify-center gap-0.5 rounded-xl px-2 py-1 text-[10px] font-bold transition ${
+                active ? 'bg-[#C8FF3B] text-[#171717]' : 'text-white/80 hover:text-white'
+              }`}
+            >
+              <Icon className="h-4 w-4" />
+              <span>{item.label}</span>
+            </button>
+          )
+        })}
+      </nav>
     </div>
   )
 }

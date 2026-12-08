@@ -214,11 +214,19 @@ const validateEnv = (source) => {
     throw error;
   }
 
+  const additionalTrustedOrigins =
+    typeof source.ADDITIONAL_TRUSTED_ORIGINS === "string"
+      ? source.ADDITIONAL_TRUSTED_ORIGINS.split(",")
+          .map((item) => item.trim())
+          .filter(Boolean)
+      : [];
+
   return Object.freeze({
     NODE_ENV: nodeEnv,
     PORT: port,
     MONGO_URI: mongoUri,
     FRONTEND_URL: new URL(frontendUrl).origin,
+    ADDITIONAL_TRUSTED_ORIGINS: Object.freeze(additionalTrustedOrigins),
     SESSION_SECRET: sessionSecret,
     TRUST_PROXY: trustProxy,
     APP_TIMEZONE: appTimezone,

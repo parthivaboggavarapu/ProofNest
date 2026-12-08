@@ -331,6 +331,31 @@ test("CORS does not grant access to an unconfigured origin", async () => {
 });
 
 
+test("CORS and CSRF guard allow Capacitor native origins while preserving web origin security", async () => {
+  const app = createTestApp();
+  for (const origin of ["https://localhost", "capacitor://localhost"]) {
+    const preflight = await request(app, {
+      method: "OPTIONS",
+      path: "/api/health",
+      headers: {
+        origin,
+        "access-control-request-method": "POST",
+      },
+    });
+    assert.equal(preflight.statusCode, 204);
+    assert.equal(preflight.headers["access-control-allow-origin"], origin);
+    assert.equal(preflight.headers["access-control-allow-credentials"], "true");
+
+    const postResp = await request(app, {
+      method: "POST",
+      path: "/api/auth/logout",
+      headers: { origin, "content-type": "application/json" },
+    });
+    assert.notEqual(postResp.statusCode, 403);
+  }
+});
+
+
 test("rejects a different URI when MongoDB is already connected", async () => {
   await withMockedDatabaseConnection(async () => {
     let connectCalls = 0;

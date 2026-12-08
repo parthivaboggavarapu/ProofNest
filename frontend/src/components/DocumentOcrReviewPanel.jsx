@@ -1,7 +1,8 @@
 import { useState } from 'react'
-import { AlertTriangle, CheckCircle2, Loader2, RotateCw, Upload } from 'lucide-react'
+import { AlertTriangle, Camera, CheckCircle2, Loader2, RotateCw, Upload } from 'lucide-react'
 import { aiApi, documentsApi } from '../api/client'
 import { IS_OCR_ENABLED } from '../utils/features'
+import { captureDocumentImage, isCapacitorNative } from '../utils/platform'
 import { mapRepairOcrToForm, mapWarrantyOcrToForm } from '../utils/repairOcrAutofill'
 
 const WORKFLOW_TYPES = [
@@ -48,6 +49,11 @@ function DocumentOcrReviewPanel({
     if (!IS_OCR_ENABLED) {
       setStatus('warning')
       setMessage('Document uploaded to vault. Automatic OCR is currently disabled.')
+      return
+    }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setStatus('failed')
+      setMessage('You are offline. Connect to the internet to run OCR extraction.')
       return
     }
     setStatus('extracting')
@@ -110,6 +116,11 @@ function DocumentOcrReviewPanel({
     if (!picked) {
       setStatus('idle')
       setMessage('')
+      return
+    }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setStatus('failed')
+      setMessage('You are offline. Connect to the internet to upload and scan this document.')
       return
     }
     setStatus('uploading')
@@ -230,6 +241,25 @@ function DocumentOcrReviewPanel({
           className="sr-only"
         />
       </label>
+
+      {isCapacitorNative() && (
+        <button
+          type="button"
+          onClick={async () => {
+            try {
+              const captured = await captureDocumentImage('camera')
+              if (captured) await handleFileChange(captured)
+            } catch {
+              setStatus('failed')
+              setMessage('Camera access was cancelled or unavailable.')
+            }
+          }}
+          className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border-2 border-[#171717] bg-[#B8FF3B] px-4 py-2 text-xs font-bold text-[#171717]"
+        >
+          <Camera className="h-4 w-4" />
+          Scan Document with Camera
+        </button>
+      )}
 
       {status !== 'idle' && (
         <div className="space-y-3 rounded-xl border-2 border-[#171717] bg-[#F7F7F2] p-3.5 text-xs">

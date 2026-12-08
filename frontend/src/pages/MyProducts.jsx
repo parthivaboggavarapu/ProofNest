@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import {
   AlertTriangle,
   CalendarDays,
+  Camera,
   CheckCircle2,
   Download,
   Edit3,
@@ -27,6 +28,11 @@ import {
   mapExtractedFieldsToForm,
 } from '../utils/invoiceAutofill'
 import { evaluateWarrantyStatus, toCalendarDateKey } from '../utils/warrantyDate'
+import {
+  captureDocumentImage,
+  isCapacitorNative,
+  openDocumentDownload,
+} from '../utils/platform'
 import DocumentOcrReviewPanel from '../components/DocumentOcrReviewPanel'
 
 const productRules = [
@@ -320,6 +326,11 @@ function MyProducts({
       setOcrPreview(null)
       return
     }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setOcrStatus('failed')
+      setOcrMessage('You are offline. Connect to the internet to run invoice OCR or retry later.')
+      return
+    }
     setOcrStatus(isRetry ? 'retrying' : 'extracting')
     setOcrMessage('Extracting text from your invoice...')
     setOcrConfirmed(false)
@@ -426,6 +437,12 @@ function MyProducts({
     if (!IS_OCR_ENABLED) {
       setOcrStatus('idle')
       setOcrMessage('')
+      return
+    }
+
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setOcrStatus('failed')
+      setOcrMessage('You are offline. Connect to the internet to upload your invoice and run OCR.')
       return
     }
 
@@ -801,6 +818,12 @@ function MyProducts({
                           href={documentsApi.downloadUrl(doc._id)}
                           target="_blank"
                           rel="noreferrer"
+                          onClick={(e) => {
+                            if (isCapacitorNative()) {
+                              e.preventDefault()
+                              openDocumentDownload(doc._id, doc.title || doc.fileName).catch(() => {})
+                            }
+                          }}
                           className="inline-flex items-center gap-1 rounded-lg border border-[#171717] bg-white px-2.5 py-1 text-xs font-semibold hover:bg-[#B8FF3B]"
                         >
                           <Download className="h-3 w-3" />
@@ -1036,6 +1059,12 @@ function MyProducts({
                           href={documentsApi.downloadUrl(doc._id)}
                           target="_blank"
                           rel="noreferrer"
+                          onClick={(e) => {
+                            if (isCapacitorNative()) {
+                              e.preventDefault()
+                              openDocumentDownload(doc._id, doc.title || doc.fileName).catch(() => {})
+                            }
+                          }}
                           className="rounded-lg border border-[#171717] bg-[#B8FF3B] px-2.5 py-1 font-bold"
                         >
                           Download
@@ -1247,6 +1276,24 @@ function MyProducts({
                       className="sr-only"
                     />
                   </label>
+                  {isCapacitorNative() && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          const captured = await captureDocumentImage('camera')
+                          if (captured) await handleInvoiceSelect(captured)
+                        } catch {
+                          setOcrStatus('failed')
+                          setOcrMessage('Camera access was cancelled or unavailable.')
+                        }
+                      }}
+                      className="mt-2 inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border-2 border-[#171717] bg-[#B8FF3B] px-4 py-2 text-xs font-bold text-[#171717]"
+                    >
+                      <Camera className="h-4 w-4" />
+                      Capture Invoice with Camera
+                    </button>
+                  )}
                 </div>
               )}
 
